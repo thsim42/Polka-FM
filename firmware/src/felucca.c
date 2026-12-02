@@ -78,6 +78,9 @@ static __attribute__((noinline)) int c1_wait(void) { return fm1_cpu1_wait(); }  
                                                  * path (chip/fm1_cpu1.h fm1_cpu1_retire) stays out of the audio ISR */
 #define C1_WAIT() c1_wait()
 #endif
+#if POLKA_FM && !defined(FM1_LED_DIM_NS)
+#define FM1_LED_DIM_NS 3680u     /* Polka-FM v0.41: the buttons' resting glow 15 % brighter (the BSP's 3200 ns pulse) */
+#endif
 #include "keytouch.h"        /* 1.8 AFTERTOUCH: the scan's hooks (MPL-2.0, from fm1-base), before fm1_input.h */
 #include "fm1_input.h"
 #include "fm1_timer.h"

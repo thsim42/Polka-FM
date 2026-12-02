@@ -27,14 +27,15 @@
  *                            louder, the middle lifted, a little compression; fx.c fx_spk). The FM-1 cannot tell when
  *                            headphones are plugged in, so it is a switch, kept after power-off; ARP lit, a cowbell
  *                            on the playing screen's top line while it is on
- *   EDIT                     the harmony mode (v0.4), one of six, the beer glass at the bottom right: home key (a full
- *                            mug), follow the chord (no foam), relative natural / melodic / harmonic minor (an empty
- *                            glass upright / on its side / upside down), parallel minor (broken); kept in the slots
+ *   EDIT                     the harmony mode (v0.4), one of five (v0.41), the beer glass at the bottom right: home
+ *                            key (a full mug), follow the chord (no foam), relative natural / melodic / harmonic minor
+ *                            (an empty glass upright / on its side / upside down); kept in the slots. On the start
+ *                            screen a big glass and the mode's name over everything while held and ~2 s after (v0.41)
  *   LFO                      the beer tent claps along on the backbeat, on / off; held: a "Hey!" on the next Hey
  *                            beat (the soloists drop out for it). After 16 bars without claps LFO breathes
  *   FX held                  the singer yodels every note (polka_sound.c)
  *   THE KEYS                 the singer (v0.4): aah up, ooh down; held: vibrato, then a yodel
- *   HOME (playing)           PLEASURE MODE on / off: the whole screen a dancing scene, a new one each time
+ *   HOME (playing)           PLEASURE MODE on / off: the whole screen a dancing scene, the next one each time
  *   KNOB 1 .. 4              tuba, baritone, accordion, clarinet: OFF, then levels 1 .. 5 (polka.c); knob 3: 1 .. 3 the
  *                            accordion, 4 .. 6 the trombone, then round to OFF
  *   OCT- + OCT+ held 5 s     UPDATE MODE (main.c)
@@ -50,8 +51,10 @@
 #define PUI_REST_MS 150u                 /* the chord knob at rest this long: its place is taken */
 #define PUI_FLASH_MS 70u
 #define PUI_BEAT_MS 110u
+#define PUI_BEAT_LEAD_MS 20u                /* v0.41: the beat light that much early (the screen's frame and drawing lag) */
 #define PUI_TARGET_MS 4000u              /* GLO's instrument, MASTER untouched this long: back to ALL */
 #define PUI_MSG_MS 1600u
+#define PUI_BIG_MS 2000u                    /* v0.41: the start screen's big glass, after EDIT is let go */
 #define PUI_MOO_MS 1300u
 #define PUI_NSLOT 5u
 #define PUI_HOME_MS 3000u                /* HOME held this long: the reset */
@@ -98,6 +101,9 @@ static struct {
     char pmsg[32];                                /* the playing screen's message (a button's): a moment */
     uint32_t pmsg_t;
     uint8_t pleasure, scene, sc_shown;            /* PLEASURE MODE (HOME while playing), its scene, drawn */
+    uint8_t sc_next;                              /* .. the scene the next HOME shows (v0.41: one after the other) */
+    uint32_t edit_t;                              /* EDIT last pressed (the start screen's big glass, v0.41) */
+    uint8_t big_shown;                            /* .. the big glass drawn: its mode + 1, 0 none */
     uint32_t sc_t, sc_id;                         /* eighths since PLAY, the step drawn */
     uint8_t prost, prost_id;                      /* the PROST! picture shown (breaks), its frame */
     uint8_t glass, spk_shown, bone_shown, hmode_shown;
@@ -121,6 +127,7 @@ static struct {
     uint32_t flash_t[NPART];
     uint8_t state, uboot, rev, beat_kind, target_shown;
     uint32_t beat_id, beat_t;
+    uint8_t beat_pre;                             /* the coming beat lit early (PUI_BEAT_LEAD_MS) */
     uint8_t s_slots, s_slot, s_twinkle, s_meter, s_moo, s_msg, s_uboot;   /* the start screen's */
     char s_text[32];
 } pui;
@@ -267,7 +274,7 @@ static void pui_slot_apply(uint32_t k)
     polka_set_bpm(s->bpm + 0);
     polka_set_rev(s->rev);
     polka.key = polka.req_key = (int8_t)pk_wrap(s->key);
-    polka.hmode = (uint8_t)(s->hmode % PK_NHMODE);
+    polka.hmode = (uint8_t)(s->hmode < PK_NHMODE ? s->hmode : HM_HARM);   /* (v0.4's parallel minor: the harmonic) */
     for (i = 0; i < NPART; i++) {
         polka_set_level(i, s->level[i]);
         pui.ivol[i] = (uint16_t)(s->vol[i] > 100u ? 1023u : (s->vol[i] * 1023u + 50u) / 100u);
@@ -509,9 +516,11 @@ static void polka_input(void)
     b = pui_btn(B_EDIT);
     if (b && !pui.edit_down) {
         static const char *const HM[PK_NHMODE] = {"HOME KEY (MAJOR)", "FOLLOW THE CHORD", "NATURAL MINOR",
-                                                  "MELODIC MINOR", "HARMONIC MINOR", "PARALLEL MINOR"};
+                                                  "MELODIC MINOR", "HARMONIC MINOR"};
         polka.hmode = (uint8_t)((polka.hmode + 1u) % PK_NHMODE);
-        pui_say(HM[polka.hmode]);
+        if (playing)
+            pui_say(HM[polka.hmode]);
+        pui.edit_t = fm1_ms | 1u;                      /* (the start screen: the big glass says it) */
     }
     pui.edit_down = (uint8_t)b;
     /* LFO: the claps on / off; held: "Hey!" */
@@ -531,14 +540,14 @@ static void polka_input(void)
         pui_say(polka.claps ? "CLAPS ON" : "CLAPS OFF");
     }
     pui.lfo_down = (uint8_t)b;
-    /* HOME while playing: PLEASURE MODE on / off, a scene picked at random (not the last one) */
+    /* HOME while playing: PLEASURE MODE on / off, the scenes one after the other, round again (v0.41) */
     b = pui_btn(B_HOME);
     if (playing) {
         if (b && !pui.home_down) {
             pui.pleasure = (uint8_t)!pui.pleasure;
             if (pui.pleasure) {
-                uint32_t r = (fm1_ms * 2654435761u) >> 16;
-                pui.scene = (uint8_t)((pui.scene + 1u + r % (SC_N - 1u)) % SC_N);
+                pui.scene = pui.sc_next;
+                pui.sc_next = (uint8_t)((pui.sc_next + 1u) % SC_N);
             }
             pui.dirty = 1;
         }
@@ -693,6 +702,8 @@ static void pui_bubble(void)
 }
 
 /* the start screen: the picture (dirty), then what changed on it */
+static int pui_draw_big(int all);
+
 static void pui_draw_start(void)
 {
     uint32_t tw = ((fm1_ms / 350u) & 1u) != 0, i, slots = 0, moo = pui.moo_t && fm1_ms - pui.moo_t < PUI_MOO_MS;
@@ -703,6 +714,12 @@ static void pui_draw_start(void)
         pui.moo_t = 0;
     for (i = 0; i < PUI_NSLOT; i++)
         slots |= (uint32_t)pui_slots.s[i].used << i;
+    if (pui_draw_big(all))                             /* EDIT: the big glass over everything (v0.41) */
+        return;
+    if (pui.big_shown) {                               /* .. gone: the start screen again, all of it */
+        pui.big_shown = 0;
+        all = 1;
+    }
     if (all) {
         pui_art(0, POLKA_ART_H);
         draw_text_line(2u * POLKA_ART_TEXT_X, 2u * POLKA_ART_TEXT_Y + 2u, 240u - 2u * POLKA_ART_TEXT_X - 6u, &AF_S,
@@ -1027,42 +1044,63 @@ static void pui_draw_key(void)
 }
 
 /* EDIT's harmony mode as a beer glass (bottom right): a full mug with foam (the home key), full without (follow the
- * chord), empty: upright (natural minor), on its side (melodic), upside down (harmonic), broken (parallel minor) */
-static void pui_draw_glass(void)
+ * chord), empty: upright (natural minor), on its side (melodic), upside down (harmonic) */
+static void pui_glass(int32_t ox, int32_t oy, int32_t z, uint16_t bg)
 {
     static const uint16_t G = RGB(196, 222, 240), BEER = RGB(250, 188, 40), FOAM = RGB(255, 255, 250);
-    int32_t m = pui_hmode(), k;
-    cv_begin(40, 36, T_BG);
+    int32_t m = pui_hmode();
+#define GR(x, y, w, h, c) cv_rect(ox + (x) * z, oy + (y) * z, (w) * z, (h) * z, c)
     if (m == HM_MEL) {                                 /* on its side: the bottom to the left, the handle on top */
-        pui_ring(18, 12, 6, 2, G);
-        cv_rect(3, 14, 28, 18, G);
-        cv_rect(7, 16, 24, 14, T_BG);                  /* (open to the right) */
-        cv_rect(32, 31, 3, 1, G);                      /* the last drop */
+        pui_ring(ox + 18 * z, oy + 12 * z, 6 * z, 2 * z, G);
+        GR(3, 14, 28, 18, G);
+        GR(7, 16, 24, 14, bg);                         /* (open to the right) */
+        GR(32, 31, 3, 1, G);                           /* the last drop */
     } else {
         int32_t full = m == HM_HOME || m == HM_FOLLOW;
-        pui_ring(28, 19, 6, 2, G);                     /* the handle */
-        cv_rect(7, 6, 20, 26, G);                      /* the glass: 2-pixel sides, a thick bottom */
-        cv_rect(9, m == HM_HARM ? 10 : 6, 16, 22, full ? BEER : T_BG);
+        pui_ring(ox + 28 * z, oy + 19 * z, 6 * z, 2 * z, G);   /* the handle */
+        GR(7, 6, 20, 26, G);                           /* the glass: 2-pixel sides, a thick bottom */
+        GR(9, m == HM_HARM ? 10 : 6, 16, 22, full ? BEER : bg);
         if (m == HM_HARM)                              /* upside down: the bottom on top, the rim on the table */
-            cv_rect(9, 6, 16, 4, G);
+            GR(9, 6, 16, 4, G);
         if (m == HM_HOME) {                            /* the foam, over the rim */
-            cv_rect(7, 4, 20, 5, FOAM);
-            pui_disc(11, 4, 3, FOAM);
-            pui_disc(18, 3, 3, FOAM);
-            pui_disc(24, 4, 3, FOAM);
-            cv_rect(25, 8, 2, 6, FOAM);
-        }
-        if (m == HM_PAR) {                             /* broken: a jagged rim, a crack, shards */
-            for (k = 0; k < 5; k++)
-                cv_rect(7 + 4 * k, 6, 4, (k & 1) ? 8 : 3, T_BG);
-            cv_line(17, 14, 14, 21, G);
-            cv_line(14, 21, 18, 27, G);
-            cv_rect(1, 33, 3, 2, G);
-            cv_rect(32, 34, 4, 1, G);
-            cv_rect(35, 31, 2, 2, G);
+            GR(7, 4, 20, 5, FOAM);
+            pui_disc(ox + 11 * z, oy + 4 * z, 3 * z, FOAM);
+            pui_disc(ox + 18 * z, oy + 3 * z, 3 * z, FOAM);
+            pui_disc(ox + 24 * z, oy + 4 * z, 3 * z, FOAM);
+            GR(25, 8, 2, 6, FOAM);
         }
     }
+#undef GR
+}
+static void pui_draw_glass(void)
+{
+    cv_begin(40, 36, T_BG);
+    pui_glass(0, 0, 1, T_BG);
     cv_blit(PUI_GLASS_X, PUI_BOT_Y);
+}
+
+/* the start screen while EDIT is held and PUI_BIG_MS after (v0.41): the glass three times as big on a panel over
+ * everything, the mode's name under it in the bigger letters. 1: it is up (drawn when it or its mode is new) */
+static int pui_draw_big(int all)
+{
+    static const char *const HM[PK_NHMODE] = {"HOME KEY (MAJOR)", "FOLLOW THE CHORD", "NATURAL MINOR",
+                                              "MELODIC MINOR", "HARMONIC MINOR"};
+    static const uint16_t PANEL = RGB(40, 30, 22), EDGE = RGB(250, 188, 40);
+    int32_t m = pui_hmode();
+    if (ui.uboot || !(pui.edit_down || (pui.edit_t && fm1_ms - pui.edit_t < PUI_BIG_MS)))
+        return 0;
+    if (all || pui.big_shown != (uint8_t)(m + 1)) {
+        lcd_fill(14, 30, 212, 184, EDGE);
+        lcd_fill(17, 33, 206, 178, PANEL);
+        cv_begin(120, 108, PANEL);
+        pui_glass(-3, 0, 3, PANEL);                   /* (the glass, its handle too, in the middle) */
+        cv_blit(60, 44);
+        draw_text_line(17, 168, 206, &AF_M, HM[m], RGB(255, 236, 200), PANEL, 1);
+        draw_text_line(17, 190, 206, &AF_S, "EDIT: THE NEXT ONE", RGB(176, 150, 110), PANEL, 1);
+        pui.big_shown = (uint8_t)(m + 1);
+        pui.mode = 1;
+    }
+    return 1;
 }
 
 /* a break: PROST! and two mugs clinking on the beats (over the band) */
@@ -1142,6 +1180,17 @@ static void pui_draw_beat(uint32_t kind)
     else if (kind == 3u)
         pui_disc(18, 18, 5, T_MID);
     cv_blit(PUI_BEAT_X, PUI_BOT_Y);
+}
+
+/* the next step starts a beat within PUI_BEAT_LEAD_MS (track 1 runs the band's clock: its step's samples left) */
+static int pui_beat_soon(void)
+{
+    const track_t *t = &trk[0];
+    uint32_t cur;
+    if (!(polka.s & 1u) || polka.sec == PK_IDLE)
+        return 0;
+    cur = step_samples(t, div_samples((uint32_t)t->p[P_SDIV]), t->seq_idx);
+    return t->seq_pos < cur && cur - t->seq_pos < (uint32_t)FS * PUI_BEAT_LEAD_MS / 1000u;
 }
 
 static void pui_draw_play(void)
@@ -1230,9 +1279,20 @@ static void pui_draw_play(void)
         pui_draw_mountain();
     }
     beat = (uint32_t)polka.sec << 12 | (uint32_t)polka.bar << 4 | polka.s >> 1;   /* the beat light */
+    if (pui.beat_pre && fm1_ms - pui.beat_t >= PUI_BEAT_MS)
+        pui.beat_pre = 0;                              /* (the beat lit early never came: the song stopped) */
     if (song.playing && beat != pui.beat_id) {
         uint32_t b = polka.s >> 1;
         pui.beat_id = beat;
+        if (pui.beat_pre)
+            pui.beat_pre = 0;                          /* (lit already) */
+        else {
+            pui.beat_t = fm1_ms;
+            kind = !b ? 1u : polka.meter == M_68 && b == 3u ? 2u : 3u;
+        }
+    } else if (song.playing && !pui.beat_pre && pui_beat_soon()) {   /* the coming beat, a little early (v0.41) */
+        uint32_t b = ((polka.s + 1u) % pk_len()) >> 1;
+        pui.beat_pre = 1;
         pui.beat_t = fm1_ms;
         kind = !b ? 1u : polka.meter == M_68 && b == 3u ? 2u : 3u;
     } else if (kind && fm1_ms - pui.beat_t >= PUI_BEAT_MS)
