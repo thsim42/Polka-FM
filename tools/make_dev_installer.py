@@ -38,48 +38,88 @@ def alps():
 POLKA_CSS = """
   #alps { margin: 0 0 24px; }
   #alps img { display: block; width: 100%; max-width: 480px; image-rendering: pixelated; border-radius: 6px; }
-  progress { display: none; }
-  #meadow { position: relative; height: 64px; margin-top: 20px; border-radius: 6px;
+  progress, #status { display: none; }   /* (the page's code sets them; the meadow shows them, above Install) */
+  #meadow { position: relative; height: 64px; margin: 8px 0 6px; border-radius: 6px;
             background: linear-gradient(#6eb24c, #4e923c); overflow: hidden; }
   #meadow .path { position: absolute; left: 0; right: 0; bottom: 8px; height: 4px; background: #3f7a30; }
   #meadow .done { position: absolute; left: 0; bottom: 8px; height: 4px; width: 0; background: #ffd660; }
   #meadow img { position: absolute; bottom: 6px; left: 0; width: 80px; height: 52px; image-rendering: pixelated;
                 transition: left .4s linear; }
   #meadow .pct { position: absolute; right: 10px; top: 6px; font-size: 13px; color: #fff; font-weight: 600; }
-  #status.fertig { font-size: 20px; font-weight: 600; }
+  #cowsay { min-height: 1.6em; font-weight: 600; margin: 0 0 16px; }
+  #cowsay.wait { color: #d0342c; }
+  #cowsay.fertig { font-size: 20px; color: #3f9a30; }
 """
 POLKA_HTML = """<div id="alps"><img src="@PIC@" alt="An alpine meadow at sunset: a chalet, a cow and a couple in Lederhosen and Dirndl"></div>
   <p class="small">While Polka-FM is being installed the FM-1's screen goes dark. That is normal: it lights up again
     when the FM-1 restarts by itself.</p>"""
 POLKA_METER = """<div id="meadow"><div class="path"></div><div class="done" id="done"></div>
-    <img id="cow" src="@COW@" alt="The cow walks across as it installs"><span class="pct" id="pct"></span></div>"""
+    <img id="cow" src="@COW@" alt="The cow walks across as it installs"><span class="pct" id="pct"></span></div>
+  <p id="cowsay"></p>"""
 POLKA_JS = """
-setInterval(() => {   /* the cow walks with the progress bar */
+setInterval(() => {   /* the cow walks with the progress bar; under it, what is happening */
   const v = Math.max(0, Math.min(100, Number($("bar").value) || 0)), m = $("meadow");
   $("cow").style.left = `${(m.clientWidth - 84) * v / 100}px`;
   $("done").style.width = `${v}%`;
-  $("pct").textContent = v > 0 ? `${Math.round(v)} %` : "";
-  $("status").classList.toggle("fertig", lastKey === "done");
+  $("pct").textContent = v > 0 ? `${Math.floor(v)} %` : "";
+  $("cowsay").textContent = $("status").textContent;
+  $("cowsay").classList.toggle("fertig", lastKey === "done");
+  $("cowsay").classList.toggle("wait", writing && lastKey !== "done");
 }, 200);
 """
+# the progress (v0.31): the cow follows the real work: the check (to 8 %), the writing by how far into the image the
+# FM-1 has read (to 92 %), then the restart creeping slowly (to 99 %); 100 % and "Fertig" only once the FM-1 has
+# restarted and reported its identity again (fm1ota.js install / resume)
+POLKA_STEP = """let pct = 0;
+    const show = (v) => { pct = Math.max(pct, Math.min(100, v)); $("bar").value = pct; };
+    let creep = null;
+    const step = (k, a, addr) => {
+      log(`${k} ${a ?? ""}`);
+      if (creep && k !== "reboot") { clearInterval(creep); creep = null; }
+      if (k === "start") { sayK("start"); show(1); }
+      if (k === "verify") { sayK("verify"); show(1 + 7 * Math.min(1, a / 74)); }
+      if (k === "loader") { sayK("loader"); show(8); }
+      if (k === "write") {
+        sayK("write");
+        show(8 + 84 * Math.min(1, addr !== undefined ? (addr + 512) / image.length : (a * 512) / image.length));
+      }
+      if (k === "reboot") {
+        sayK("reboot"); show(92);
+        if (!creep) creep = setInterval(() => { if (!writing) { clearInterval(creep); creep = null; } else show(Math.min(99, pct + 0.15)); }, 1000);
+      }
+      if (k === "done") { show(100); sayK("done"); }
+    };"""
 
 REBRAND = [
     ("<title>Felucca</title>", "<title>Polka-FM installer</title>"),
     ("<h1>Felucca</h1>", "<h1>Polka-FM</h1>\n  @ALPS@"),
-    ('<progress id="bar" max="100" value="0"></progress>', '<progress id="bar" max="100" value="0"></progress>\n  @METER@'),
+    ('<p><button id="go" disabled data-t="install"></button></p>', '@METER@\n  <p><button id="go" disabled data-t="install"></button></p>'),
     ("</style>", "@CSS@</style>"),
     ("let image = null;", "let image = null;\n@JS@"),
-    ('done: "Done",', 'done: "Fertig! Hol-la-di-ri-di-o! Polka-FM is on your FM-1. Press PLAY to start the band.",'),
+    ('done: "Done",', 'done: "Fertig! The FM-1 has restarted with Polka-FM: safe to unplug. Hol-la-di-ri-di-o! Press PLAY to start the band.",'),
+    ('start: "Starting", verify: "Verifying", loader: "Switching to update mode", write: "Writing",',
+     'start: "Starting. Don\'t unplug!", verify: "Checking the FM-1. Don\'t unplug!", loader: "Switching to update mode. Don\'t unplug!", write: "Installing Polka-FM. Don\'t unplug!",'),
+    ('reboot: "Restarting",', 'reboot: "Almost there: the FM-1 is restarting. Don\'t unplug yet!",'),
     ('error: "Error: ",', 'error: "Something went wrong. Unplug the USB cable, plug it in again and press Install again. The details: ",'),
     ('denied: "MIDI (SysEx) access was not allowed. Allow MIDI in the site settings (address bar) and press Install again.",',
      'denied: "The browser was not allowed to talk to the FM-1. Click the icon at the left of the address bar, allow MIDI, then press Install again.",'),
     ('notfound: "FM-1 not found. Check the USB cable (a data cable), close other apps that use MIDI, and press Install again.",',
      'notfound: "No FM-1 found. Is it switched on? Use a USB cable that carries data (not a charging-only one), plug it straight into the computer, close other music apps, and press Install again.",'),
     ('noreturn: "The FM-1 did not come back. Power-cycle it.",',
-     'noreturn: "The FM-1 did not restart by itself. Switch it off and on again.",'),
+     'noreturn: "The FM-1 has not reported back after restarting, so it is not confirmed yet. Leave the cable in. If its screen shows the Alps, it worked and you can unplug. If the screen stays dark after a minute, switch it off and on, then press Install again.",'),
     ('badpkg: "The file to install is damaged. Reload the page.",',
      'badpkg: "The firmware inside this page is damaged. Download it again.",'),
     ("say(`Felucca ${meta.version}`);", "say(meta.version);"),
+    ("""const total = 74 + 1167;
+    const step = (k, a) => {
+      log(`${k} ${a ?? ""}`);
+      if (k === "start") sayK("start");
+      if (k === "verify") { sayK("verify"); $("bar").value = (a / total) * 100; }
+      if (k === "loader") sayK("loader");
+      if (k === "write") { sayK("write"); $("bar").value = ((74 + a) / total) * 100; }
+      if (k === "reboot") sayK("reboot");
+      if (k === "done") { $("bar").value = 100; sayK("done"); }
+    };""", "@STEP@"),
     ('beta: "Felucca 1.0 is a field-testing release; please report problems on GitHub.',
      'beta: "Polka-FM is a test build of a fork of Felucca; report problems at github.com/thsim42/Polka-FM.'),
 ]
@@ -108,7 +148,7 @@ def main(pkg, label, out):
         html = html.replace(old, new)
     pic, cow = alps()
     html = (html.replace("@ALPS@", POLKA_HTML.replace("@PIC@", pic)).replace("@METER@", POLKA_METER.replace("@COW@", cow))
-            .replace("@CSS@", POLKA_CSS).replace("@JS@", POLKA_JS))
+            .replace("@CSS@", POLKA_CSS).replace("@JS@", POLKA_JS).replace("@STEP@", POLKA_STEP))
     Path(out).write_text(html, encoding="utf-8")
     print(f"installer: {out} ({len(html)} B), {label}, {product}")
 
