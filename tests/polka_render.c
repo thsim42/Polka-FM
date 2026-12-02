@@ -20,11 +20,14 @@ static uint32_t voices_now(void)
 
 int main(int argc, char **argv)
 {
+    /* one token per bar of the song: c the root chord, a b d e the chord knob's other places (low IV, low V, high IV,
+     * high V), asked for at the bar line (prepared on beats 3 and 4); upper case: asked for just before beat 4;
+     * '-' no change; '<' '>' OCT- / OCT+ (with the bar's token after it); @tuba,horn,acc,clar levels 0..5; O the outro */
     const char *script = argc > 2 ? argv[2]
-        : "BBFF BBEE BFFB @3221 BBFF BBEE BFFB @2331 EEBB FFBB EEFF @3113 BBFF BBEE O";
+        : "cc-b -cbc cc-d -c-c @2223 cbc- dcbC ecdc @3334 >c-b- cdcb <c-b- @1115 abca edcB @5251 cc-b dcbc O";
     const char *sp = script;
     uint32_t i, f, frames = 0, vmax = 0, clips = 0, bars = 0, stopped_at = 0, max_frames = 120u * FS;
-    int32_t peak = 0;
+    int32_t peak = 0, late = -3;
     FILE *w;
     if (argc < 2 || !(w = fopen(argv[1], "wb"))) {
         fprintf(stderr, "usage: polka_render OUT.wav [SCRIPT]\n");
@@ -46,21 +49,34 @@ int main(int argc, char **argv)
             last_bar = polka.song_bars;
             while (*sp == ' ')
                 sp++;
-            while (*sp == '@') {
-                for (i = 0; i < NPART && sp[1 + i] >= '0' && sp[1 + i] <= '3'; i++)
-                    polka_set_level(i, (uint32_t)(sp[1 + i] - '0'));
-                sp += 1 + i;
+            while (*sp == '@' || *sp == '<' || *sp == '>') {
+                if (*sp == '@') {
+                    for (i = 0; i < NPART && sp[1 + i] >= '0' && sp[1 + i] <= '5'; i++)
+                        polka_set_level(PK_TUBA - i, (uint32_t)(sp[1 + i] - '0'));   /* knob order: tuba first */
+                    sp += 1 + i;
+                } else {
+                    int32_t k = polka.req_key + (*sp++ == '>' ? 1 : -1);
+                    polka.req_key = (int8_t)(k < -1 ? -1 : k > 1 ? 1 : k);
+                }
                 while (*sp == ' ')
                     sp++;
             }
             if (*sp == 'O') {
                 polka_outro();
                 sp++;
-            } else if (*sp) {
-                polka.chord_req = (int8_t)(*sp == 'F' ? CH_F : *sp == 'E' ? CH_EB : CH_BB);
+            } else if (*sp >= 'a' && *sp <= 'e') {
+                polka.req_pos = (int8_t)(*sp - 'c');
                 sp++;
-            }
+            } else if (*sp >= 'A' && *sp <= 'E') {
+                late = *sp - 'C';
+                sp++;
+            } else if (*sp)
+                sp++;
             bars++;
+        }
+        if (late >= -2 && polka.sec == PK_SONG && polka.s == 5u) {   /* asked for before beat 4 */
+            polka.req_pos = (int8_t)late;
+            late = -3;
         }
         (void)last_sec;
         mix_block(o, CTL);
@@ -70,9 +86,9 @@ int main(int argc, char **argv)
             if (pos != last_pos) {
                 static const char SEC[4] = "-IST";
                 last_pos = pos;
-                printf("%c%02u.%u %-2s %u%u%u%u |", SEC[polka.sec & 3u], polka.bar, polka.s, POLKA_CHORD_NAME[polka.chord + 1],
-                       polka.level[0], polka.level[1], polka.level[2], polka.level[3]);
-                for (i = 0; i < NPART; i++) {
+                printf("%c%02u.%u %-3s %u%u%u%u t%u |", SEC[polka.sec & 3u], polka.bar, polka.s, POLKA_CHORD_NAME[polka.cur.key + 1][polka.cur.fn + 1],
+                       polka.level[3], polka.level[2], polka.level[1], polka.level[0], polka.trans);
+                for (i = NPART; i-- > 0;) {                /* (knob order: tuba first) */
                     const step_t *st = &trk[i].step[trk[i].seq_idx];
                     char b[24] = "";
                     uint32_t k;
