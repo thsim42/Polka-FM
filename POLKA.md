@@ -1,33 +1,72 @@
-# Polka-FM controls (v0.21)
+# Polka-FM controls (v0.3)
 
 Polka-FM turns the FM-1 into a four-piece polka band: **tuba, baritone horn, accordion and clarinet**.
-No menus, no pages. Turn it on, press PLAY.
+No menus, no pages. Turn it on, pick a meter, press PLAY.
+
+## The start screen
+
+At power-on, and again after every song, the FM-1 shows an alpine picture: a chalet, a cow, a couple in
+Lederhosen and Dirndl under a purple sunset. The settings are kept from song to song.
+
+| Control | What it does |
+| --- | --- |
+| **OCT− / OCT+** | The meter: **4/4** (the polka), **3/4** (waltz, Ländler), **6/8**. It is shown somewhere in the picture. Find it! |
+| **ALGORITHM** | A save slot, 1 to 5: the chalet's five windows. Lit = saved, the selected one twinkles. A saved slot loads as you select it. At power-on slot 1 loads if it is saved. |
+| **SAVE** | Saves meter, tempo, levels, volumes, reverb and key into the selected slot. A full slot needs SAVE **held** (1 s). Kept after power-off. |
+| **PLAY** | The 4-bar intro, then the band (and the playing screen) |
+| Knobs, MASTER, GLO | As below; the sky shows what they set |
+
+## Playing
 
 ```
  MASTER   SELECT          KNOB 1    KNOB 2     KNOB 3     KNOB 4
  volume   tempo           tuba      baritone   accordion  clarinet
 
- PRESETS  ALGORITHM       OCT-  OCT+
- (unused) chord           key down / up
+ PRESETS  ALGORITHM       OCT-  OCT+                      SEL  GLO
+ reverb   chord           breaks                          key  volume
 ```
 
 | Control | What it does |
 | --- | --- |
-| **MASTER** (top left) | Volume of the whole band |
-| **SELECT** (top right) | Tempo, 100 to 140 BPM (starts at 120) |
-| **ALGORITHM** (bottom right) | The chord, five places: **low IV, low V7, I (root), high IV, high V7**. In B♭: low E♭, low F7, B♭, high E♭, high F7. Turning right also moves the tuba and baritone higher and the accordion lower (and the reverse to the left). Stops at both ends. |
-| **OCT− / OCT+** | Re-anchor the key: F ← B♭ → E♭ (B♭ always in the middle). Everything follows. Holding both 5 s is still update mode. |
+| **MASTER** (top left) | Volume of the whole band, or of the instrument GLO picked |
+| **GLO** | Picks what MASTER sets: ALL → tuba → baritone → accordion → clarinet → ALL. Held, or 4 s without touching MASTER: back to ALL. A thin line under the instrument's notes shows its volume. |
+| **SELECT** (top right) | Tempo, 100 to 140 BPM (starts at 120). In 6/8 the band plays a third faster, so a dotted quarter at 124 is 110. |
+| **PRESETS** (bottom left) | Reverb, 0 to 10: 0 dry, 1–3 booth to room, 4–6 hall (5 is v0.21's sound), 7–10 with echo, 10 "over the top of the mountain". The mountain in the lower left grows with it. |
+| **ALGORITHM** (bottom right) | The chord, five places: **low IV, low V7, I (root), high IV, high V7**. Turning right also moves the tuba and baritone higher and the accordion lower. |
+| **OCT+** | A 4-bar **break** from the next bar line, going **up to the IV** (B♭ → E♭: the trio) |
+| **OCT−** | A bigger 4-bar break going **down to the V** (E♭ → B♭: back home), slowing down a little |
+| **OCT+ / OCT−** held 0.6 s | The same break without a key change |
+| **SEL** (next to FX) | A quiet key change: the chord sounding becomes the new key, from the next bar line. It breathes while that is possible (the chord knob off the root). |
 | **KNOB 1–4** | One musician each: off, then complexity 1 to 5 |
-| **PLAY**, stopped | A 2-bar intro, then the band plays |
-| **PLAY**, playing | A 4-bar outro from the next bar line, ending on the key's home chord |
+| **PLAY**, playing | A 4-bar outro from the next bar line (after a break: when it is over) |
 | **PLAY**, held 0.6 s | Stop at once |
-| **PRESETS**, keys, other buttons | Nothing yet |
+| **OCT− + OCT+** held 5 s | Update mode |
 
-## When a chord or key change lands
+After a break or SEL the new key stays: the tunes, the chord knob (its root is the new key's I) and the screen
+follow it. Any of the twelve keys can come up this way.
 
-Changes land on the **next bar line** (a bar of 2/4 = four eighth-note beats). The knob counts as released once it
-rests for 0.15 s. Until then the whole band stays on the chord that is sounding; the lead-in points at the new one,
-a little accented:
+## The intro and the breaks
+
+- **Intro** (4 bars, softer at first): tuba and baritone oom-pah on I and V7, the accordion joins and swells on the
+  I, then everyone on the V7 with the clarinet's pickup run into bar 1.
+- **Break** (4 bars): a unison stop hit and a tuba walk; the clarinet's call (or the accordion's, or the baritone's,
+  whoever is playing); the band's answer, three hits on the pivot chord (the new key's I); then the new key's V7,
+  held, with the tuba walking up and a pickup, landing on the new I. The bigger break (OCT−) holds its first chord,
+  plays the call over a soft accordion chord and slows down by up to 16 % in its last two bars, back to tempo on
+  the landing.
+
+## Meters
+
+The band counts in eighth-note beats of two steps each: **4/4** is the polka of v0.2 (8 steps a bar, "oom" on 1 and 3,
+"pah" on 2 and 4), **3/4** has 6 steps ("oom" on 1, "pah-pah" on 2 and 3, the tuba's fifth every other bar), **6/8**
+has 12 ("oom" on 1 and 4, "pa-pa" between). Every instrument and level has its own pattern in each meter; the tunes
+are fitted to it (3/4 keeps a tune bar's beats 1, 3 and 4; 6/8 swings it, each eighth pair a quarter and an eighth).
+
+## When a chord change lands
+
+Changes land on the **next bar line**. The knob counts as released once it rests for 0.15 s. Until then the whole
+band stays on the chord that is sounding; the lead-in points at the new one, a little accented (in 4/4; the other
+meters use their bar's last two beats and last beat the same way):
 
 - Released **before beat 3**: beats 3 and 4 lead in. The tuba walks to the new root (B♭→E♭: B♭, C, D, then E♭).
   The clarinet, the accordion and the 2nd voices run into the new chord's third: down or up the scale, the last step
@@ -40,7 +79,7 @@ a little accented:
 
 The tunes stay in the key (B♭ major at the start): scale notes only, chord tones on the strong beats, passing notes
 between, mostly steps and small leaps, and every 4-bar phrase comes home to the key's root. The chord knob does
-**not** change the scale (over E♭ and F7 the tunes are still in B♭); only OCT− / OCT+ move the key. The 2nd voices
+**not** change the scale (over E♭ and F7 the tunes are still in B♭); only a break or SEL moves the key. The 2nd voices
 play in thirds (a tenth for the baritone) under the tune.
 
 ## The four musicians (complexity 1 to 5)
@@ -60,13 +99,30 @@ is the busiest, with the most sixteenths.
 
 ## Screen
 
-- Top line: volume, tempo and key.
+- Top line: volume, tempo (it dims to the slower tempo in a big break) and key.
 - Top half: the four musicians in knob order, each in its own colour (tuba blue, baritone green, accordion red,
   clarinet yellow), with one small note above it per complexity level (none = silent). Each flashes darker when it
-  plays a note.
-- Bottom half: what the band is doing, the chord knob's five places (filled = sounding, framed = coming at the next
-  bar), and the three keys (same marking).
+  plays a note. A thin line under the notes: that instrument's volume, while GLO has it.
+- Middle: what the band is doing (INTRO, PLAYING, BREAK TO E♭ NEXT BAR, NEW KEY NEXT BAR, OUTRO ..), then the chord
+  knob's five places (filled = sounding, framed = coming at the next bar).
+- Bottom: the reverb's mountain (lower left), the key (and the key a break or SEL goes to, framed), the beat light
+  (lower right: a big flash on 1, a medium one on 4 in 6/8, small ones on the other beats).
+
+## Lights
+
+- In the dark, every button that does something glows very faintly (the start screen: PLAY, OCT−, OCT+, SAVE,
+  GLO; playing: OCT−, OCT+, SEL, GLO). The special lights shine brighter on top: SEL breathing while it can change
+  the key, an OCT lit for its break, GLO lit while an instrument has MASTER, SAVE breathing while it must be held.
 - PLAY lights green while the band plays; its own light comes on when the outro is coming.
+- The keys light up with the notes of every instrument at level 4 or 5 (just for show), folded into F3 .. G5.
+
+## What changed in v0.3
+
+- The start screen with the meter and five save slots; 3/4 and 6/8; the 4-bar crescendo intro.
+- Breaks (OCT+ / OCT−, held: no key change) and SEL's quiet key change, in any of the twelve keys.
+- Volume per instrument (GLO + MASTER), reverb and echo on PRESETS.
+- The mountain, the beat light, the key coming; the dark-room glow and the keys' light show.
+- The installer page: the Alps, a cow walking across as the progress bar, "Fertig!".
 
 ## What changed in v0.21 (bug fixes and adjustments only)
 
@@ -79,15 +135,20 @@ is the busiest, with the most sixteenths.
 
 ## Under the hood
 
-- `firmware/src/polka.c`: the band. Felucca's step sequencer runs (four tracks, one 2/4 bar of sixteenths each) and
+- `firmware/src/polka.c`: the band. Felucca's step sequencer runs (four tracks of sixteenths; the band counts its own bars in the meter) and
   the band writes every step the moment it starts.
-- `firmware/src/polka_ui.c`: the controls, screen and LEDs (replaces Felucca's UI when `POLKA_FM=1`, the default;
-  `POLKA_FM=0` builds plain Felucca).
+- `firmware/src/polka_ui.c`: the controls, screens and LEDs (replaces Felucca's UI when `POLKA_FM=1`, the default;
+  `POLKA_FM=0` builds plain Felucca). The save slots live in project slot 1's flash, which Polka-FM does not use
+  otherwise.
+- `tools/gen_polka_art.py`: the start screen's picture (120 x 120 pixel art, shown at 2x; also the installer page's).
 - `tools/gen_fm6_patches.py` (`POLKA`): the four FM patches. The tuba is a round, punchy bass (a soft puff at the
   attack, then a warm body with the low harmonics a small speaker needs to imply the bass) and plays roughly from
   B♭1 to F3.
 - Polyphony: tuba, baritone and clarinet are one voice each; the accordion plays at most three notes. Six of the
   FM-1's eight voices, plus release tails.
 - `tests/polka_render.c`: plays the band on a computer through the firmware's own code and writes a WAV (checks: no
-  clipping, at most 8 voices, the outro stops the band, nothing left hanging). The browser emulator (`web/emu`) runs
-  Polka mode too.
+  clipping, at most 8 voices, the outro stops the band, nothing left hanging, every break lands in its key), in any
+  meter and reverb.
+- `tests/polka_ui_test.c`: the whole firmware through the browser emulator's code (`web/emu`), played with the
+  panel's gestures: the start screen, the slots in flash, the breaks, SEL, MASTER per instrument, the LEDs; it can
+  write the session's sound and screenshots.
