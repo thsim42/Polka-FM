@@ -27,7 +27,7 @@ int main(int argc, char **argv)
      * high V), asked for at the bar line (prepared on the last two beats); upper case: asked for just before the last
      * beat; '-' no change; '>' '<' OCT+ / OCT- (a break up to the IV / down to the V), '}' '{' the same held (a break,
      * no key change), 'S' SEL (the chord sounding becomes the key), each with the bar's token after it;
-     * @tuba,horn,acc,clar levels 0..5; O the outro */
+     * @tuba,horn,acc,clar levels 0..5 (knob 3: 0..6, 4..6 the trombone); H1 .. H6 the harmony mode; O the outro */
     const char *script = argc > 2 && argv[2][0] ? argv[2]
         : "cc-b -cbc cc-d -c-c @2223 cbc- dcbC ecdc @3334 >c-b- cdcb c-b- <c-b- @1115 abca edcB }c @5251 cc-b dcbc O";
     uint32_t meter = argc > 3 ? (uint32_t)atoi(argv[3]) % PK_NMETER : M_44, breaks = 0, landed_ok = 1;
@@ -66,9 +66,12 @@ int main(int argc, char **argv)
             last_bar = polka.song_bars;
             while (*sp == ' ')
                 sp++;
-            while (*sp == '@' || *sp == '<' || *sp == '>' || *sp == '{' || *sp == '}' || *sp == 'S') {
-                if (*sp == '@') {
-                    for (i = 0; i < NPART && sp[1 + i] >= '0' && sp[1 + i] <= '5'; i++)
+            while (*sp == '@' || *sp == '<' || *sp == '>' || *sp == '{' || *sp == '}' || *sp == 'S' || *sp == 'H') {
+                if (*sp == 'H' && sp[1] >= '1' && sp[1] <= '6') {   /* H1 .. H6: the harmony mode (EDIT) */
+                    polka.hmode = (uint8_t)(sp[1] - '1');
+                    sp += 2;
+                } else if (*sp == '@') {
+                    for (i = 0; i < NPART && sp[1 + i] >= '0' && sp[1 + i] <= '6'; i++)
                         polka_set_level(PK_TUBA - i, (uint32_t)(sp[1 + i] - '0'));   /* knob order: tuba first */
                     sp += 1 + i;
                 } else if (*sp == 'S') {
@@ -134,9 +137,11 @@ int main(int argc, char **argv)
                     start_ct[i] = start_ok[i] = 1;
                     for (k = 0; k < st->n; k++) {
                         start_ct[i] &= (uint32_t)pk_is_ct_pitch(&polka.cur, st->note[k]);
-                        start_ok[i] &= (uint32_t)pk_in_key(&polka.cur, st->note[k]);
+                        pk_hx_t hf = polka.cur;   /* (HM_HOME: over the IV its flat 7th as a quick passing note) */
+                        hf.mode = polka.cur.mode == HM_HOME ? HM_FOLLOW : polka.cur.mode;
+                        start_ok[i] &= (uint32_t)(pk_in_key(&polka.cur, st->note[k]) || pk_in_key(&hf, st->note[k]));
                     }
-                    if (polka.sec == PK_SONG && pk_in_trans(polka.s) < 0 && !start_ok[i]) {
+                    if (polka.sec == PK_SONG && pk_in_trans(polka.s) < 0 && !start_ok[i] && !(i == PK_ACC && polka.level[i] == 6u)) {
                         scale_bad++;
                         if (getenv("NOTES"))
                             printf("out of the chord's scale, part %u\n", i);
@@ -151,7 +156,7 @@ int main(int argc, char **argv)
                 static const char SEC[5] = "-ISOB";
                 char cn[8];
                 last_pos = pos;
-                polka_chord_name(cn, polka.cur.key, polka.cur.fn);
+                polka_chord_name(cn, polka.cur.key, polka.cur.fn, polka.cur.mode);
                 printf("%c%02u.%02u %-3s %u%u%u%u t%u |", SEC[polka.sec % 5u], polka.bar, polka.s, cn,
                        polka.level[3], polka.level[2], polka.level[1], polka.level[0], polka.trans);
                 for (i = NPART; i-- > 0;) {                /* (knob order: tuba first) */

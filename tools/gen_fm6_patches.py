@@ -122,7 +122,7 @@ PATCHES = [
 
 
 # Polka-FM: the band's four instruments (src/polka.c polka_voice loads them; not SLOT values, so the factory slots and
-# every stored SLOT stay as they are). Concert pitch; MONO except the accordion.
+# every stored SLOT stay as they are). Concert pitch; MONO except the accordion. The trombone shares the accordion's part.
 POLKA = [
     # the clarinet: 1:2 FM gives the odd harmonics of a closed pipe; a breathy attack, a delayed vibrato
     ("CLARINET", voice("CLARINET", 5, [
@@ -162,6 +162,16 @@ POLKA = [
         op(r=(86, 58, 36, 74), l=(99, 86, 72, 0), ol=92, det=6, kvs=1),
         op(r=(92, 70, 40, 74), l=(99, 72, 62, 0), ol=70, kvs=2)],
         fb=6, lpms=0)),
+    # the trombone (v0.4, knob 3's levels 4 .. 6, on the accordion's part): brighter and brassier than the baritone, the
+    # brightness blooming after a soft start, a third pair an octave up for the edge; a slow vibrato
+    ("TROMBONE", voice("TROMBONE", 5, [
+        op(r=(58, 50, 40, 68), l=(99, 95, 92, 0), ol=99, kvs=1),
+        op(r=(46, 42, 40, 68), l=(95, 88, 84, 0), ol=82, kvs=5),
+        op(r=(56, 50, 40, 68), l=(99, 93, 90, 0), ol=86, det=8, kvs=1),
+        op(r=(44, 42, 40, 68), l=(93, 84, 80, 0), ol=74, kvs=4),
+        op(r=(58, 50, 40, 68), l=(99, 92, 88, 0), ol=72, fc=2, kvs=1),
+        op(r=(48, 44, 40, 68), l=(90, 80, 74, 0), ol=60, kvs=3)],
+        fb=3, pr=(80, 60, 99, 60), pl=(46, 50, 50, 50), lfs=32, lfd=62, lpmd=3, lfw=4, lpms=2)),
 ]
 
 
