@@ -58,16 +58,17 @@ jobs:
         id: name
         run: |
           short="${GITHUB_SHA::7}"
+          ver=$(sed -n 's/^#define POLKA_VERSION "\(.*\)".*/\1/p' firmware/src/polka.c)
           echo "short=$short" >> "$GITHUB_OUTPUT"
           mkdir -p out
           cp build/felucca.fwsc "out/polka-fm-$short.fwsc"
           cp build/felucca.bin "out/polka-fm-$short-app.bin"
-          python3 tools/make_dev_installer.py build/felucca.fwsc "Polka-FM $short" "out/install-polka-fm-$short.html"
+          python3 tools/make_dev_installer.py build/felucca.fwsc "Polka-FM v$ver ($short)" "out/install-polka-fm-$short.html"
           (cd out && sha256sum * > SHA256SUMS)
           cp LICENSE LICENSING.md out/
           cp -r LICENSES out/
           {
-            echo "### Polka-FM build \`$short\`"
+            echo "### Polka-FM v$ver build \`$short\`"
             echo
             echo "Download **polka-fm-$short** under *Artifacts* below, unzip it, and open \`install-polka-fm-$short.html\` in Chrome or Edge."
             echo

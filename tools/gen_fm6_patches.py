@@ -151,15 +151,17 @@ POLKA = [
         op(ol=0),
         op(ol=0)],
         fb=0, pr=(85, 60, 99, 60), pl=(47, 50, 50, 50), lfs=34, lfd=65, lpmd=3, lfw=4, lpms=2)),
-    # the tuba: round and buzzy at the start, short enough for the oom
+    # the tuba: a round, punchy bass with "oomph". The fundamental pair (1<-2) has a soft puff of brightness at the
+    # attack that settles into a warm body; an octave carrier (3<-4) and a buzzy feedback pair (5<-6) give the low
+    # harmonics a small speaker needs to imply the bass. Short, so the oom stays tight.
     ("TUBA", voice("TUBA", 5, [
-        op(r=(72, 45, 40, 72), l=(99, 92, 88, 0), ol=99, kvs=1),
-        op(r=(66, 50, 40, 72), l=(95, 76, 68, 0), ol=72, kvs=3),
-        op(r=(72, 45, 40, 72), l=(99, 92, 88, 0), ol=84, det=8),
-        op(r=(66, 55, 40, 72), l=(90, 60, 50, 0), ol=54, fc=2, kvs=2),
-        op(ol=0),
-        op(ol=0)],
-        fb=0, lpms=0)),
+        op(r=(88, 52, 36, 74), l=(99, 90, 80, 0), ol=93, kvs=1),
+        op(r=(90, 62, 40, 74), l=(99, 80, 70, 0), ol=80, kvs=3),
+        op(r=(88, 55, 36, 74), l=(99, 88, 76, 0), ol=96, fc=2, det=8, kvs=1),
+        op(r=(90, 66, 40, 74), l=(96, 70, 60, 0), ol=66, fc=1, kvs=2),
+        op(r=(86, 58, 36, 74), l=(99, 86, 72, 0), ol=92, det=6, kvs=1),
+        op(r=(92, 70, 40, 74), l=(99, 72, 62, 0), ol=70, kvs=2)],
+        fb=6, lpms=0)),
 ]
 
 
