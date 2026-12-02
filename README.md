@@ -1,3 +1,12 @@
+# Polka-FM
+
+Polka-FM turns the M-VAVE FM-1 into a polka machine. It is a fork of Felucca (below).
+
+- **Try a test build on your FM-1:** [INSTALL-TEST-BUILD.md](INSTALL-TEST-BUILD.md)
+- Every push is built by GitHub Actions (`.github/workflows/build.yml`); the firmware is under the run's *Artifacts*.
+
+---
+
 # Felucca
 
 [![License: GPL-3.0-only](https://img.shields.io/badge/license-GPL--3.0--only-blue.svg)](LICENSE)

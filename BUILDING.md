@@ -46,6 +46,12 @@ it adds to a release leave `firmware/engines/` and `firmware/bsp/` empty; each r
       https://gitee.com/Jieli-Tech/fw-AC79_AIoT_SDK.git ~/fw-AC79_AIoT_SDK
   ```
 
+  Or fetch just those three files, checked against the expected hashes (what CI does):
+
+  ```
+  tools/get_sdk_files.sh            # installs to ~/fw-AC79_AIoT_SDK
+  ```
+
 - Node.js (optional, for the web tests).
 - Emscripten (optional, `emcc`: the browser demo, `web/emu/`).
 
