@@ -1,0 +1,81 @@
+# Build the firmware on every push and pull request, and keep the result as a downloadable artifact:
+#   polka-fm-<commit>.fwsc       the package (install with the page below or tools/fm1_install.py)
+#   install-polka-fm-<commit>.html  one-file installer page with the package inside (Chrome or Edge)
+#   polka-fm-<commit>-app.bin    the bare app, for debugging
+# See INSTALL-TEST-BUILD.md for loading it onto an FM-1.
+name: build
+
+on:
+  push:                            # every branch; a pull request shows the run of its latest commit
+    branches: ["**"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  firmware:
+    runs-on: ubuntu-24.04          # x86-64: the JieLi toolchain runs natively, no Docker
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Python packages (font and icon rasterising)
+        run: pip install Pillow fonttools
+
+      - name: Cache the JieLi toolchain and SDK files
+        id: cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.jieli
+            ~/fw-AC79_AIoT_SDK
+          key: jieli-${{ hashFiles('tools/get_toolchain.sh', 'tools/get_sdk_files.sh') }}
+
+      - name: JieLi toolchain
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: tools/get_toolchain.sh
+
+      - name: JieLi AC79 SDK files
+        run: tools/get_sdk_files.sh
+
+      - name: Build
+        run: ./build.sh
+
+      - name: Name the files after the commit
+        id: name
+        run: |
+          short="${GITHUB_SHA::7}"
+          echo "short=$short" >> "$GITHUB_OUTPUT"
+          mkdir -p out
+          cp build/felucca.fwsc "out/polka-fm-$short.fwsc"
+          cp build/felucca.bin "out/polka-fm-$short-app.bin"
+          python3 tools/make_dev_installer.py build/felucca.fwsc "Polka-FM $short" "out/install-polka-fm-$short.html"
+          (cd out && sha256sum * > SHA256SUMS)
+          cp LICENSE LICENSING.md out/
+          cp -r LICENSES out/
+          {
+            echo "### Polka-FM build \`$short\`"
+            echo
+            echo "Download **polka-fm-$short** under *Artifacts* below, unzip it, and open \`install-polka-fm-$short.html\` in Chrome or Edge."
+            echo
+            echo '```'
+            cat out/SHA256SUMS
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: polka-fm-${{ steps.name.outputs.short }}
+          path: out/
+          retention-days: 30
