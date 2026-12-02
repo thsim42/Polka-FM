@@ -287,6 +287,7 @@ done
 run "Polka-FM band, reverb 0" "$OUT/polka_render" "$OUT/polka_r0.wav" "cc-b -cbc dSc-c O" 0 0
 run "Polka-FM band, reverb 10" "$OUT/polka_render" "$OUT/polka_r10.wav" "cc-b >c-b- cdcb <c-b O" 2 10
 run "Polka-FM band, speaker mode" "$OUT/polka_render" "$OUT/polka_spk.wav" "@5555 cc-b -cbc cdcb >c-b- <cebc O" 0 3 1
+run "Polka-FM band, singer, claps, Hey!, Prost!" "$OUT/polka_render" "$OUT/polka_crowd.wav" "* K12 c K14 c ! c K16 c K-- c @2236 > c Y K19 c ! c K-- Y H3 c c * c O" 0 3
 cc -O2 -ffp-contract=off -w -Ibuild/gen $HALI -o "$OUT/polka_ui_test" tests/polka_ui_test.c -lm
 run "Polka-FM controls, screen, LEDs, slots" "$OUT/polka_ui_test"
 

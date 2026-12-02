@@ -10,6 +10,7 @@ LABEL is shown as the version on the page (e.g. the commit). Open OUT.html in Ch
 import base64
 import io
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -49,6 +50,7 @@ POLKA_CSS = """
   #cowsay { min-height: 1.6em; font-weight: 600; margin: 0 0 16px; }
   #cowsay.wait { color: #d0342c; }
   #cowsay.fertig { font-size: 20px; color: #3f9a30; }
+  .fine { margin: 8px 0 0; }
 """
 POLKA_HTML = """<div id="alps"><img src="@PIC@" alt="An alpine meadow at sunset: a chalet, a cow and a couple in Lederhosen and Dirndl"></div>
   <p class="small">While Polka-FM is being installed the FM-1's screen goes dark. That is normal: it lights up again
@@ -92,8 +94,18 @@ POLKA_STEP = """let pct = 0;
 
 REBRAND = [
     ("<title>Felucca</title>", "<title>Polka-FM installer</title>"),
-    ("<h1>Felucca</h1>", "<h1>Polka-FM</h1>\n  @ALPS@"),
-    ('<p><button id="go" disabled data-t="install"></button></p>', '@METER@\n  <p><button id="go" disabled data-t="install"></button></p>'),
+    ("<h1>Felucca</h1>", "<h1>@NAME@</h1>\n  @ALPS@"),
+    # (v0.4) no "connect directly" line; the test-build note, the disclaimer and the Transporter tip under Install
+    ('''  <p class="small" data-t="direct"></p>
+  <p class="small" data-t="beta"></p>
+  <p class="small"><span data-t="brick"></span>
+    <a href="https://github.com/kurogedelic/FM-1-transporter" target="_blank" rel="noopener" style="color:inherit">FM-1-transporter</a></p>
+''', ""),
+    ('<p><button id="go" disabled data-t="install"></button></p>', '''@METER@
+  <p><button id="go" disabled data-t="install"></button></p>
+  <p class="small fine" data-t="beta"></p>
+  <p class="small fine"><span data-t="brick"></span>
+    <a href="https://github.com/kurogedelic/FM-1-transporter" target="_blank" rel="noopener" style="color:inherit">FM-1-transporter</a></p>'''),
     ("</style>", "@CSS@</style>"),
     ("let image = null;", "let image = null;\n@JS@"),
     ('done: "Done",', 'done: "Fertig! The FM-1 has restarted with Polka-FM: safe to unplug. Hol-la-di-ri-di-o! Press PLAY to start the band.",'),
@@ -147,6 +159,8 @@ def main(pkg, label, out):
             raise SystemExit(f"index_pkg.html: {old!r} not found once; update REBRAND in make_dev_installer.py")
         html = html.replace(old, new)
     pic, cow = alps()
+    ver = re.search(r"\bv(\d[\w.]*)", label)          # the header: "Polka-FM (v0.4)"
+    html = html.replace("@NAME@", f"Polka-FM (v{ver.group(1)})" if ver else "Polka-FM")
     html = (html.replace("@ALPS@", POLKA_HTML.replace("@PIC@", pic)).replace("@METER@", POLKA_METER.replace("@COW@", cow))
             .replace("@CSS@", POLKA_CSS).replace("@JS@", POLKA_JS).replace("@STEP@", POLKA_STEP))
     Path(out).write_text(html, encoding="utf-8")

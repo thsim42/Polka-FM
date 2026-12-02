@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-only
  * Polka-FM's controls, screen and LEDs on the host: web/emu/felucca_web.c (the whole firmware, src/felucca.c's
- * order) built natively, played with the panel's gestures. Checks what v0.3 and v0.31 promise; optionally writes the
+ * order) built natively, played with the panel's gestures. Checks what v0.3, v0.31 and v0.4 promise; optionally writes the
  * session's sound (a demo) and screenshots.
  *   cc -O2 -ffp-contract=off -w -Ibuild/gen -Ifirmware/src -Ifirmware/hal -Ifirmware/bsp/chip -Ifirmware/bsp/boards/fm1 \
  *      -o build/host/polka_ui_test tests/polka_ui_test.c -lm
@@ -158,17 +158,72 @@ int main(int argc, char **argv)
         pui_slots_store();
     }
 
-    /* FX: SPEAKER MODE, kept after power-off */
+    /* ARP (v0.4; it was FX): SPEAKER MODE, kept after power-off */
     press(B_FX, 80);
+    check(!polka.spk, "FX no longer switches speaker mode");
+    press(B_ARP, 80);
     check(polka.spk && fx_spk && fx_lowcut == 2u && trk[PK_HORN].p[P_LEVEL] == 127 && trk[PK_CLAR].p[P_LEVEL] == 92,
-          "FX: speaker mode on (brass up, the others down, BASS+)");
-    check(web_lit_buttons() >> B_FX & 1u, "FX lit in speaker mode");
+          "ARP: speaker mode on (brass up, the others down, BASS+)");
+    check(web_lit_buttons() >> B_ARP & 1u, "ARP lit in speaker mode");
     memset(&pui_slots, 0, sizeof pui_slots);
     pui_slots_load();
     check(pui_slots.spk == 1u && pui_slots.s[1].used, "speaker mode kept in flash");
-    press(B_FX, 80);
+    press(B_ARP, 80);
     check(!polka.spk && !fx_spk && fx_lowcut == settings.lowcut % 3u && trk[PK_HORN].p[P_LEVEL] == 121 && trk[PK_CLAR].p[P_LEVEL] == 100,
-          "FX again: speaker mode off");
+          "ARP again: speaker mode off");
+
+    /* EDIT: the harmony modes, round; kept in a slot */
+    press(B_EDIT, 80);
+    press(B_EDIT, 80);
+    check(polka.hmode == HM_NAT && pui_same(pui.msg, "NATURAL MINOR"), "EDIT twice: natural minor");
+    turn(EN_ALGO, 4);
+    press(B_SAVE, 80);
+    check(pui_slots.s[4].used && pui_slots.s[4].hmode == HM_NAT, "the harmony mode saved in the slot");
+    press(B_EDIT, 80);
+    press(B_EDIT, 80);
+    press(B_EDIT, 80);
+    press(B_EDIT, 80);
+    check(polka.hmode == HM_HOME, "EDIT: round to the home key");
+    turn(EN_ALGO, -1);
+    turn(EN_ALGO, 1);
+    check(polka.hmode == HM_NAT, "the slot loads its harmony mode");
+    pui_slots.s[4].used = 0;
+    pui_slots_store();
+    turn(EN_ALGO, -3);
+
+    /* knob 3: OFF, accordion 1 .. 3, trombone 4 .. 6, round to OFF */
+    turn(EN_K3, 2);
+    check(polka.level[PK_ACC] == 3u && !polka.bone, "knob 3 at 3: the accordion's solo");
+    turn(EN_K3, 1);
+    check(polka.level[PK_ACC] == 4u && polka.bone && trk[PK_ACC].p[P_VOICE] == V_MONO, "knob 3 at 4: the trombone");
+    turn(EN_K3, 3);
+    check(polka.level[PK_ACC] == 0u && !polka.bone, "knob 3 past 6: round to OFF");
+    turn(EN_K3, -1);
+    check(polka.level[PK_ACC] == 6u && polka.bone, ".. and back: the trombone's showboat");
+    turn(EN_K3, 2);
+    check(polka.level[PK_ACC] == 1u && !polka.bone, "knob 3 at 1: the accordion again");
+
+    /* the singer on the keys, and LFO's claps (start screen) */
+    web_keys(1u << 12);
+    run(300);
+    check(ps.note == 65 && ps.amp > 0 && (lit_key() >> 12 & 1u), "a key: the singer sings it, the key lit");
+    web_keys(1u << 16);
+    run(100);
+    check(ps.note == 69 && ps.vow == PS_A, ".. a higher one: aah");
+    web_keys(1u << 14);
+    run(100);
+    check(ps.note == 67 && ps.vow == PS_U, ".. a lower one: ooh");
+    web_buttons(1u << B_FX);
+    run(200);
+    check(ps.fx && ps.up > ps.note, "FX held: it yodels");
+    web_buttons(0);
+    web_keys(0);
+    run(400);
+    check(ps.note < 0 && !ps.fx, "let go: quiet");
+    press(B_LFO, 80);
+    check(polka.claps && (web_lit_buttons() >> B_LFO & 1u), "LFO: claps on, LFO lit");
+    press(B_LFO, 80);
+    check(!polka.claps, "LFO again: claps off");
 
     /* HOME held 3 s: the defaults, slots kept; HOME + SAVE: the slots emptied too */
     polka_set_bpm(133);
@@ -206,6 +261,8 @@ int main(int argc, char **argv)
     shot("04-intro");
     check((web_dim_buttons() >> B_SCL & 1u) && (web_dim_buttons() >> B_GLO & 1u) && !(web_dim_buttons() >> B_SAVE & 1u),
           "playing: SEL and GLO glow, SAVE does not");
+    check((web_dim_buttons() >> B_EDIT & 1u) && (web_dim_buttons() >> B_LFO & 1u) && (web_dim_buttons() >> B_HOME & 1u),
+          "playing: EDIT, LFO and HOME glow");
     while (polka.sec == PK_INTRO)
         run(10);
     bars(3);
@@ -231,16 +288,110 @@ int main(int argc, char **argv)
     run(300);
     check(polka.vol[PK_HORN] < PK_VOL_DEF, "MASTER moves the baritone's volume");
     turn(EN_PRESET, 5);                                 /* reverb 8 */
+    press(B_ARP, 80);
+    turn(EN_K3, 4);                                     /* the trombone, 2 */
+    press(B_EDIT, 80);
+    press(B_EDIT, 80);
+    press(B_EDIT, 80);                                  /* melodic minor */
+    run(1700);
     shot("05-playing-volume-reverb");
+    {   /* the six glasses */
+        static const char *const N[PK_NHMODE] = {"10a-glass-home", "10b-glass-follow", "10c-glass-natural",
+                                                 "10d-glass-melodic", "10e-glass-harmonic", "10f-glass-parallel"};
+        uint32_t m;
+        for (m = 0; m < PK_NHMODE; m++) {
+            polka.hmode = (uint8_t)m;
+            run(100);
+            shot(N[m]);
+        }
+        polka.hmode = HM_HOME;
+    }
+    check(polka.bone && pui.bone_shown, "the trombone on the screen");
+    press(B_ARP, 80);
+    turn(EN_K3, -4);
     check(polka.rev == 8u, "PRESETS: reverb 8");
     turn(EN_PRESET, -5);
     run(4500);
     check(pui.target == 0u, "4 s later MASTER is the band's again");
+    /* the beer tent: claps, "Hey!", the reminder */
+    press(B_LFO, 80);
+    check(polka.claps, "LFO: claps on");
+    {
+        uint32_t n = 0, was = 0;
+        for (t = 0; t < 4000u; t += 5u) {
+            run(5);
+            n += ps.clap_t && !was;
+            was = ps.clap_t != 0;
+        }
+        check(n >= 6u && n <= 10u, "the claps on 2 and 4");
+    }
+    web_buttons(1u << B_LFO);
+    run(700);
+    web_buttons(0);
+    check(polka.hey_req || polka.hey_beat, "LFO held: a Hey! asked for");
+    {
+        uint32_t hey = 0, rest = 0;
+        for (t = 0; t < 3000u; t += 5u) {
+            run(5);
+            hey |= ps.hey_t != 0;
+            rest |= polka.hey_beat && trk[PK_CLAR].step[trk[PK_CLAR].seq_idx % NSTEP].time == ST_REST;
+        }
+        check(hey && rest && polka.claps, "Hey! on its beat, the clarinet out for it; the claps stay on");
+    }
+    press(B_LFO, 80);
+    check(!polka.claps, "LFO: claps off");
+    bars(17);
+    check(web_breath_buttons() >> B_LFO & 1u, "16 bars without claps: LFO breathes");
+    /* the singer over the band: the soloists a little softer */
+    web_keys(1u << 17);
+    run(1000);
+    check(polka.duck && ps.note == 70, "singing: the clarinet and trombone back off");
+    check(lit_key() == 1u << 17, "singing: the keys show the singer's own notes");
+    run(1500);
+    check(ps.up > 0, "held 1.5 s: the yodel");
+    web_keys(0);
+    run(500);
+    /* PLEASURE MODE: HOME on and off, a scene each time */
+    {
+        static const char *const N[SC_N] = {"11a-plattler", "11b-spin", "11c-polka", "11d-stammtisch", "11e-under-table",
+                                            "11f-cow-conga", "11g-tuba-hat", "11h-yodeler", "11i-waitress"};
+        uint32_t k, seen = 0;
+        press(B_HOME, 80);
+        check(pui.pleasure && pui.mode == 3u, "HOME while playing: pleasure mode");
+        seen |= 1u << pui.scene;
+        press(B_HOME, 80);
+        check(!pui.pleasure && pui.mode == 2u && song.playing, "HOME again: business mode");
+        for (k = 0; k < 12u; k++) {
+            press(B_HOME, 80);
+            seen |= 1u << pui.scene;
+            press(B_HOME, 80);
+        }
+        check(seen != 1u << pui.scene && __builtin_popcount(seen) >= 4, "a different scene each time");
+        press(B_HOME, 80);
+        turn(EN_SELECT, 2);
+        check(polka.bpm == 126 && pui.pleasure, "pleasure mode: the knobs still work");
+        turn(EN_SELECT, -2);
+        for (k = 0; k < SC_N; k++) {                    /* each scene, a few frames */
+            char nm[40];
+            uint32_t f;
+            pui.scene = (uint8_t)k;
+            pui.sc_shown = 0;
+            for (f = 0; f < 3u; f++) {
+                run(f ? 250 : 30);
+                snprintf(nm, sizeof nm, "%s-%u", N[k], f);
+                shot(nm);
+            }
+        }
+        press(B_HOME, 80);
+        check(!pui.pleasure, "business mode again");
+    }
     press(B_OCTUP, 80);                                 /* the trio break */
     check(polka.brk_req == BRK_UP, "OCT+: a break up");
     shot("06-break-coming");
     next_bar();
     check(polka.sec == PK_BREAK, "the break starts at the bar line");
+    run(150);
+    check(pui.prost && ps.prost_t, "a break: PROST! on the screen, and said");
     bars(1);
     check(polka.sec == PK_BREAK && polka.bar == 1u && polka.cur.key == 5 && polka.cur.fn == FN_V, "break bar 2: the new key's V7");
     shot("07-break");

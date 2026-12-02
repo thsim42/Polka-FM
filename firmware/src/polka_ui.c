@@ -23,16 +23,27 @@
  *                            moving: back to ALL
  *   SELECT (top right)       the tempo, 100 .. 140 BPM
  *   PRESETS (bottom left)    the reverb, 0 (dry) .. 10 (over the top of the mountain)
- *   FX                       SPEAKER MODE on / off (v0.31): the sound for the built-in speaker (the brass louder, the
- *                            middle lifted, a little compression; fx.c fx_spk). The FM-1 cannot tell when headphones
- *                            are plugged in, so it is a switch, kept after power-off
- *   KNOB 1 .. 4              tuba, baritone, accordion, clarinet: OFF, then levels 1 .. 5 (polka.c)
+ *   ARP                      SPEAKER MODE on / off (v0.4: it was FX): the sound for the built-in speaker (the brass
+ *                            louder, the middle lifted, a little compression; fx.c fx_spk). The FM-1 cannot tell when
+ *                            headphones are plugged in, so it is a switch, kept after power-off; ARP lit, a cowbell
+ *                            on the playing screen's top line while it is on
+ *   EDIT                     the harmony mode (v0.4), one of six, the beer glass at the bottom right: home key (a full
+ *                            mug), follow the chord (no foam), relative natural / melodic / harmonic minor (an empty
+ *                            glass upright / on its side / upside down), parallel minor (broken); kept in the slots
+ *   LFO                      the beer tent claps along on the backbeat, on / off; held: a "Hey!" on the next Hey
+ *                            beat (the soloists drop out for it). After 16 bars without claps LFO breathes
+ *   FX held                  the singer yodels every note (polka_sound.c)
+ *   THE KEYS                 the singer (v0.4): aah up, ooh down; held: vibrato, then a yodel
+ *   HOME (playing)           PLEASURE MODE on / off: the whole screen a dancing scene, a new one each time
+ *   KNOB 1 .. 4              tuba, baritone, accordion, clarinet: OFF, then levels 1 .. 5 (polka.c); knob 3: 1 .. 3 the
+ *                            accordion, 4 .. 6 the trombone, then round to OFF
  *   OCT- + OCT+ held 5 s     UPDATE MODE (main.c)
  * LEDs: every button that does something glows faintly (a dark beer hall); the special ones brighter on top (SEL
  * breathing when it can re-anchor, an OCT lit for its break, GLO lit while an instrument is picked). The keys light up
  * with the notes of every instrument at level 4 or 5 (just for show). */
 
 #include "polka_art.h"                   /* (build/gen: tools/gen_polka_art.py) */
+#include "polka_scenes.c"                /* PLEASURE MODE's scenes (v0.4) */
 
 #define PUI_LONG_MS 600u
 #define PUI_SAVE_LONG_MS 1000u
@@ -60,7 +71,7 @@ typedef struct {
     uint8_t used, meter, bpm, rev;
     int8_t key;
     uint8_t level[NPART], vol[NPART];    /* (by instrument, PK_CLAR ..) */
-    uint8_t rsv;
+    uint8_t hmode;                       /* the harmony mode (v0.4; 0 in older slots: the home key) */
     uint16_t gvol;                       /* the band's volume, 0 .. 1023 */
 } pui_slot_t;
 typedef struct {
@@ -79,11 +90,17 @@ static struct {
     uint32_t t0;
     uint8_t oct_down, oct_both;           /* OCT- / OCT+: the ones held (bit 0 OCT-, 1 OCT+), both were down */
     uint32_t oct_t0;
-    uint8_t sel_down, glo_down, glo_long, save_down, save_long, fx_down;
+    uint8_t sel_down, glo_down, glo_long, save_down, save_long, arp_down, edit_down, lfo_down, lfo_long;
+    uint32_t lfo_t0;
     uint32_t glo_t0, save_t0;
     uint8_t home_down, home_done, home_clear;     /* HOME: held, its reset done, .. with the slots */
     uint32_t home_t0, both_t0;                    /* HOME down since, HOME and SAVE both down since (0: not) */
-    uint32_t spk_t;                               /* SPEAKER MODE switched (the playing screen says so a moment) */
+    char pmsg[32];                                /* the playing screen's message (a button's): a moment */
+    uint32_t pmsg_t;
+    uint8_t pleasure, scene, sc_shown;            /* PLEASURE MODE (HOME while playing), its scene, drawn */
+    uint32_t sc_t, sc_id;                         /* eighths since PLAY, the step drawn */
+    uint8_t prost, prost_id;                      /* the PROST! picture shown (breaks), its frame */
+    uint8_t glass, spk_shown, bone_shown, hmode_shown;
     int8_t dial;                          /* the chord knob's place as turned (polka.req_pos once it rests) */
     uint32_t dial_t;
     uint8_t anchored;                     /* polka.anchored seen */
@@ -126,6 +143,22 @@ static void pui_msg(const char *s)
     }
     pui.msg[n] = 0;
     pui.msg_t = fm1_ms | 1u;
+}
+
+/* a button's message: on the start screen in the strip of sky, playing in the state line, a moment */
+static void pui_say(const char *s)
+{
+    uint32_t n = 0;
+    if (!song.playing) {
+        pui_msg(s);
+        return;
+    }
+    while (s[n] && n + 1u < sizeof pui.pmsg) {
+        pui.pmsg[n] = s[n];
+        n++;
+    }
+    pui.pmsg[n] = 0;
+    pui.pmsg_t = fm1_ms | 1u;
 }
 
 static uint32_t pui_num(char *b, uint32_t v)            /* v (0..999) as text; its length */
@@ -234,6 +267,7 @@ static void pui_slot_apply(uint32_t k)
     polka_set_bpm(s->bpm + 0);
     polka_set_rev(s->rev);
     polka.key = polka.req_key = (int8_t)pk_wrap(s->key);
+    polka.hmode = (uint8_t)(s->hmode % PK_NHMODE);
     for (i = 0; i < NPART; i++) {
         polka_set_level(i, s->level[i]);
         pui.ivol[i] = (uint16_t)(s->vol[i] > 100u ? 1023u : (s->vol[i] * 1023u + 50u) / 100u);
@@ -251,6 +285,7 @@ static void pui_slot_save(uint32_t k)
     s->bpm = (uint8_t)polka.bpm;
     s->rev = polka.rev;
     s->key = polka.key;
+    s->hmode = polka.hmode;
     for (i = 0; i < NPART; i++) {
         s->level[i] = polka.level[i];
         s->vol[i] = (uint8_t)(pui_pct(pui.ivol[i]));
@@ -300,6 +335,7 @@ static void pui_reset(int clear)
     polka_set_bpm(120);
     polka_set_rev(PK_REV_DEF);
     polka.key = polka.req_key = 0;
+    polka.hmode = HM_HOME;
     for (i = 0; i < NPART; i++) {
         polka_set_level(i, POLKA_LEVEL_DEF[i]);
         pui.ivol[i] = PK_VOL_DEF * 1023u / 100u;
@@ -340,7 +376,7 @@ static void polka_ui_init(void)
     pui_slot_apply(0);
     pui_speaker(pui_slots.spk);
     if (pui_slots.spk)
-        pui_msg("SPEAKER MODE ON (FX)");
+        pui_msg("SPEAKER MODE ON (ARP)");
     pui.dial = 0;
     pui.dirty = 1;
 }
@@ -405,7 +441,10 @@ static void polka_input(void)
         polka.req_pos = pui.dial;                      /* the knob let go: the band takes it */
     for (i = 0; i < NPART; i++)
         if ((d = panel_enc(EN_K1 + i)) != 0) {
-            polka_set_level(PUI_INST[i], (uint32_t)pui_clamp((int32_t)polka.level[PUI_INST[i]] + d, 0, PK_LEVELS));
+            if (PUI_INST[i] == PK_ACC)                 /* knob 3: OFF, the accordion, the trombone, round again */
+                polka_set_level(PK_ACC, (uint32_t)((((int32_t)polka.level[PK_ACC] + d) % 7 + 7) % 7));
+            else
+                polka_set_level(PUI_INST[i], (uint32_t)pui_clamp((int32_t)polka.level[PUI_INST[i]] + d, 0, PK_LEVELS));
             if (!playing)
                 pui_level_msg(i);
         }
@@ -455,42 +494,83 @@ static void polka_input(void)
     pui.glo_down = (uint8_t)b;
     if (pui.target && fm1_ms - pui.pot_t >= PUI_TARGET_MS)
         pui.target = 0;
-    /* FX: SPEAKER MODE on / off (kept in the slots' file) */
-    b = pui_btn(B_FX);
-    if (b && !pui.fx_down) {
+    /* ARP: SPEAKER MODE on / off (kept in the slots' file) */
+    b = pui_btn(B_ARP);
+    if (b && !pui.arp_down) {
         pui_speaker(!polka.spk);
         pui_slots.spk = polka.spk;
         pui_slots_store();
-        pui.spk_t = fm1_ms | 1u;
-        pui_msg(polka.spk ? "SPEAKER MODE ON" : "SPEAKER MODE OFF");
+        pui_say(polka.spk ? "SPEAKER MODE ON" : "SPEAKER MODE OFF");
     }
-    pui.fx_down = (uint8_t)b;
-    /* HOME held (the start screen): the reset; with SAVE held too, the slots emptied as well */
-    b = pui_btn(B_HOME) && !playing;
-    if (b && !pui.home_down) {
-        pui.home_t0 = fm1_ms;
-        pui.home_done = pui.home_clear = 0;
+    pui.arp_down = (uint8_t)b;
+    /* FX held: the singer yodels every note */
+    ps.fx = (uint8_t)pui_btn(B_FX);
+    /* EDIT: the next harmony mode (it lands on the next bar line) */
+    b = pui_btn(B_EDIT);
+    if (b && !pui.edit_down) {
+        static const char *const HM[PK_NHMODE] = {"HOME KEY (MAJOR)", "FOLLOW THE CHORD", "NATURAL MINOR",
+                                                  "MELODIC MINOR", "HARMONIC MINOR", "PARALLEL MINOR"};
+        polka.hmode = (uint8_t)((polka.hmode + 1u) % PK_NHMODE);
+        pui_say(HM[polka.hmode]);
+    }
+    pui.edit_down = (uint8_t)b;
+    /* LFO: the claps on / off; held: "Hey!" */
+    b = pui_btn(B_LFO);
+    if (b && !pui.lfo_down) {
+        pui.lfo_t0 = fm1_ms;
+        pui.lfo_long = 0;
+    } else if (b && !pui.lfo_long && fm1_ms - pui.lfo_t0 >= PUI_LONG_MS) {
+        pui.lfo_long = 1;
+        if (playing) {
+            polka.hey_req = 1;
+            pui_say("HEY!");
+        }
+    } else if (!b && pui.lfo_down && !pui.lfo_long) {
+        polka.claps = (uint8_t)!polka.claps;
+        polka.claps_off = 0;
+        pui_say(polka.claps ? "CLAPS ON" : "CLAPS OFF");
+    }
+    pui.lfo_down = (uint8_t)b;
+    /* HOME while playing: PLEASURE MODE on / off, a scene picked at random (not the last one) */
+    b = pui_btn(B_HOME);
+    if (playing) {
+        if (b && !pui.home_down) {
+            pui.pleasure = (uint8_t)!pui.pleasure;
+            if (pui.pleasure) {
+                uint32_t r = (fm1_ms * 2654435761u) >> 16;
+                pui.scene = (uint8_t)((pui.scene + 1u + r % (SC_N - 1u)) % SC_N);
+            }
+            pui.dirty = 1;
+        }
+        pui.home_done = pui.home_clear = 1;            /* (held on past the song's end: no reset) */
         pui.both_t0 = 0;
-    }
-    if (b) {
-        uint32_t sv = pui_btn(B_SAVE);
-        if (sv && !pui.both_t0)
-            pui.both_t0 = fm1_ms | 1u;
-        else if (!sv)
+    } else {
+        /* HOME held (the start screen): the reset; with SAVE held too, the slots emptied as well */
+        if (b && !pui.home_down) {
+            pui.home_t0 = fm1_ms;
+            pui.home_done = pui.home_clear = 0;
             pui.both_t0 = 0;
-        if (sv && !pui.home_clear && fm1_ms - pui.both_t0 >= PUI_HOME_MS) {
-            pui.home_clear = pui.home_done = 1;
-            pui_reset(1);
-        } else if (!sv && !pui.home_done && fm1_ms - pui.home_t0 >= PUI_HOME_MS) {
-            pui.home_done = 1;
-            pui_reset(0);
-        } else if (!pui.home_clear && fm1_ms - (sv ? pui.both_t0 : pui.home_t0) >= 400u && (!pui.home_done || sv)) {
-            char m[32];
-            uint32_t left = (PUI_HOME_MS - (fm1_ms - (sv ? pui.both_t0 : pui.home_t0)) + 999u) / 1000u, n;
-            n = pui_cat(m, 0, sv ? "EMPTY ALL SLOTS IN " : "RESET ALL IN ");
-            m[n] = (char)('0' + left % 10u);
-            m[n + 1u] = 0;
-            pui_msg(m);
+        }
+        if (b) {
+            uint32_t sv = pui_btn(B_SAVE);
+            if (sv && !pui.both_t0)
+                pui.both_t0 = fm1_ms | 1u;
+            else if (!sv)
+                pui.both_t0 = 0;
+            if (sv && !pui.home_clear && fm1_ms - pui.both_t0 >= PUI_HOME_MS) {
+                pui.home_clear = pui.home_done = 1;
+                pui_reset(1);
+            } else if (!sv && !pui.home_done && fm1_ms - pui.home_t0 >= PUI_HOME_MS) {
+                pui.home_done = 1;
+                pui_reset(0);
+            } else if (!pui.home_clear && fm1_ms - (sv ? pui.both_t0 : pui.home_t0) >= 400u && (!pui.home_done || sv)) {
+                char m[32];
+                uint32_t left = (PUI_HOME_MS - (fm1_ms - (sv ? pui.both_t0 : pui.home_t0)) + 999u) / 1000u, n;
+                n = pui_cat(m, 0, sv ? "EMPTY ALL SLOTS IN " : "RESET ALL IN ");
+                m[n] = (char)('0' + left % 10u);
+                m[n + 1u] = 0;
+                pui_msg(m);
+            }
         }
     }
     pui.home_down = (uint8_t)b;
@@ -668,19 +748,30 @@ static void pui_draw_start(void)
 }
 
 /* ------------------------------------------------------- the playing screen --- */
-/* top half: the header (volume, tempo, key), then the four musicians, each with its level as notes above it (and
- * its volume as a line under them while MASTER is its); the state; the chord knob's five places; the bottom: the
- * reverb's mountain, the key (and the one coming), the beat */
+/* top half: the header (volume, SPEAKER MODE's cowbell, tempo, key), then the four musicians, each with its level as
+ * notes above it (and its volume as a line under them while MASTER is its; in a break the PROST! mugs instead); the
+ * state; the chord knob's five places (the side ones a little higher); the bottom: the reverb's mountain, the beat,
+ * the key (and the one coming), the harmony mode's beer glass */
 #define PUI_COL_W 60u
 #define PUI_BAND_Y 24u
 #define PUI_BAND_H 100u
 #define PUI_CHORD_Y 150u
+#define PUI_CHORD_SIDE_Y 145u             /* (v0.4: the side chords nudged up) */
 #define PUI_CHORD_H 40u
 #define PUI_BOT_Y 200u
+#define PUI_BEAT_X 64u                    /* (v0.4: the beat by the mountain, the glass in the corner) */
+#define PUI_KEY_X 102u
+#define PUI_GLASS_X 198u
 
 /* each musician's colour: light, and the darker flash on the beats it plays */
 static const uint16_t PUI_LIGHT[NPART] = {RGB(255, 236, 140), RGB(255, 160, 160), RGB(160, 232, 160), RGB(160, 196, 255)};
 static const uint16_t PUI_DARK[NPART] = {RGB(205, 160, 0), RGB(205, 30, 30), RGB(30, 150, 40), RGB(30, 80, 215)};
+#define PUI_BONE_LIGHT RGB(230, 170, 255)        /* the trombone (knob 3 at 4 .. 6) */
+#define PUI_BONE_DARK RGB(150, 60, 200)
+static uint16_t pui_light(uint32_t ins) { return ins == PK_ACC && polka.bone ? PUI_BONE_LIGHT : PUI_LIGHT[ins]; }
+static uint16_t pui_dark(uint32_t ins) { return ins == PK_ACC && polka.bone ? PUI_BONE_DARK : PUI_DARK[ins]; }
+/* the harmony mode shown (EDIT's, at once) */
+static int32_t pui_hmode(void) { return polka.hmode % PK_NHMODE; }
 
 static int32_t pui_vol(void) { return (int32_t)(pui.gvol * 100u / 1023u); }
 
@@ -702,6 +793,21 @@ static uint32_t pui_state(void)
     return polka.sec == PK_INTRO ? 1 : 2;
 }
 
+/* SPEAKER MODE's cowbell (the top line, between the volume and the tempo); off: nothing */
+static void pui_draw_cowbell(void)
+{
+    int32_t y;
+    cv_begin(18, 20, T_BG);
+    if (polka.spk) {
+        cv_rect(7, 1, 4, 3, RGB(90, 70, 50));          /* the strap's loop */
+        for (y = 0; y < 12; y++)                       /* the bell, wider at the mouth */
+            cv_rect(5 - y / 4, 4 + y, 8 + y / 2, 1, y < 2 ? RGB(250, 210, 90) : RGB(220, 170, 50));
+        cv_rect(2, 15, 14, 2, RGB(170, 120, 30));
+        cv_rect(8, 17, 2, 2, RGB(90, 70, 50));         /* the clapper */
+        cv_rect(6, 6, 1, 7, RGB(255, 236, 160));       /* a shine */
+    }
+    cv_blit(62, 2);
+}
 static void pui_draw_header(void)
 {
     char b[16];
@@ -709,12 +815,13 @@ static void pui_draw_header(void)
     n = pui_cat(b, 0, "VOL ");
     n += pui_num(b + n, (uint32_t)pui_vol());
     pui_cat(b, n, "%");
-    draw_text_line(6, 4, 76, &AF_S, b, T_TEXT, T_BG, 0);
+    draw_text_line(6, 4, 56, &AF_S, b, T_TEXT, T_BG, 0);
+    pui_draw_cowbell();
     n = pui_num(b, (uint32_t)polka_tempo_shown());
     pui_cat(b, n, " BPM");
     draw_text_line(82, 4, 76, &AF_S, b, polka.rit ? T_THEME : T_TEXT, T_BG, 1);
     n = pui_cat(b, 0, "KEY ");
-    pui_cat(b, n, polka_key_name(polka.key));
+    polka_key_label(b + n, polka.key, pui_hmode());
     draw_text_line(158, 4, 76, &AF_S, b, T_THEME, T_BG, 2);
 }
 
@@ -804,23 +911,46 @@ static void pui_clarinet(uint16_t c, uint16_t d)
         cv_rect(26 - y / 2, 84 + y, 8 + y, 1, c);
 }
 
+static void pui_trombone(uint16_t c, uint16_t d)
+{
+    int32_t k;
+    for (k = 0; k < 12; k++)                           /* the bell, up and to the left */
+        cv_rect(4 + k / 3, 30 + k, 20 - k, 1, c);
+    cv_rect(3, 29, 22, 2, d);
+    cv_line_t(18, 42, 30, 62, c, 4);                   /* the tube from the bell down to the bend */
+    cv_line_t(30, 62, 24, 70, c, 4);
+    cv_line_t(24, 70, 52, 98, c, 3);                   /* the slide: two tubes, out to the right */
+    cv_line_t(30, 64, 56, 92, c, 3);
+    cv_line_t(52, 98, 56, 92, d, 3);                   /* its crook */
+    cv_rect(20, 64, 6, 4, d);                          /* the brace, the mouthpiece */
+    cv_rect(33, 58, 5, 3, d);
+    cv_rect(31, 54, 3, 3, d);
+}
+
 /* column k (knob k): the instrument (dark: flashing), its level as notes above it, and its volume as a thin line
  * under them (vline: 1 + the line's length, 0 none) */
 static void pui_draw_col(uint32_t k, int dark, uint32_t vline)
 {
     uint32_t ins = PUI_INST[k], lvl = polka.level[ins], n;
-    uint16_t c = dark ? PUI_DARK[ins] : PUI_LIGHT[ins], d = dark ? PUI_LIGHT[ins] : PUI_DARK[ins];
+    uint16_t c = dark ? pui_dark(ins) : pui_light(ins), d = dark ? pui_light(ins) : pui_dark(ins);
+    if (ins == PK_ACC && lvl >= 4u)                    /* knob 3: the trombone's 1 .. 3 notes */
+        lvl -= 3u;
     cv_begin(PUI_COL_W, PUI_BAND_H, T_BG);
     for (n = 0; n < lvl; n++)
-        pui_note((int32_t)(5u + n * 10u), 16, PUI_DARK[ins]);
+        pui_note((int32_t)(5u + n * 10u), 16, pui_dark(ins));
     if (vline) {
         cv_rect(5, 22, 50, 1, T_LINE);
-        cv_rect(5, 21, (int32_t)vline - 1, 3, PUI_DARK[ins]);
+        cv_rect(5, 21, (int32_t)vline - 1, 3, pui_dark(ins));
     }
     switch (ins) {
     case PK_TUBA: pui_tuba(c, d); break;
     case PK_HORN: pui_horn(c, d); break;
-    case PK_ACC: pui_accordion(c, d); break;
+    case PK_ACC:
+        if (polka.bone)
+            pui_trombone(c, d);
+        else
+            pui_accordion(c, d);
+        break;
     default: pui_clarinet(c, d); break;
     }
     cv_blit(k * PUI_COL_W, PUI_BAND_Y);
@@ -839,8 +969,8 @@ static void pui_draw_state(void)
         draw_text_line(0, 128, 240, &AF_S, b, T_WARN, T_BG, 1);
         return;
     }
-    if (pui.spk_t && fm1_ms - pui.spk_t < PUI_MSG_MS) {   /* FX pressed: what it did, a moment */
-        draw_text_line(0, 128, 240, &AF_S, polka.spk ? "SPEAKER MODE ON" : "SPEAKER MODE OFF", T_THEME, T_BG, 1);
+    if (pui.pmsg_t && fm1_ms - pui.pmsg_t < PUI_MSG_MS) {   /* a button pressed: what it did, a moment */
+        draw_text_line(0, 128, 240, &AF_S, pui.pmsg, T_THEME, T_BG, 1);
         return;
     }
     n = pui_cat(b, 0, st == 6u && pk_grand() ? "BIG BREAK" : S[st]);
@@ -863,13 +993,15 @@ static void pui_draw_chords(void)
     char name[8];
     for (k = -2; k <= 2; k++) {
         uint32_t x = 4u + (uint32_t)(k + 2) * 47u, on = k == now, next = k == pui.dial && !on;
+        uint32_t y = k ? PUI_CHORD_SIDE_Y : PUI_CHORD_Y;
         uint16_t bg = on ? T_SEL : T_BG, fg = on ? T_INK : next ? T_THEME : T_DIM;
-        lcd_fill(x, PUI_CHORD_Y, 44, PUI_CHORD_H, next ? T_THEME : bg);
+        lcd_fill(x, PUI_CHORD_SIDE_Y, 44, PUI_CHORD_Y + PUI_CHORD_H - PUI_CHORD_SIDE_Y, T_BG);
+        lcd_fill(x, y, 44, PUI_CHORD_H, next ? T_THEME : bg);
         if (next)
-            lcd_fill(x + 2u, PUI_CHORD_Y + 2u, 40, PUI_CHORD_H - 4u, bg);
-        polka_chord_name(name, polka.key, PK_POS_FN[k + 2]);
-        draw_text_line(x + 2u, PUI_CHORD_Y + 4u, 40, &AF_M, name, fg, bg, 1);
-        draw_text_line(x + 2u, PUI_CHORD_Y + 23u, 40, &AF_S, CAP[k + 2], fg, bg, 1);
+            lcd_fill(x + 2u, y + 2u, 40, PUI_CHORD_H - 4u, bg);
+        polka_chord_name(name, polka.key, PK_POS_FN[k + 2], pui_hmode());
+        draw_text_line(x + 2u, y + 4u, 40, &AF_M, name, fg, bg, 1);
+        draw_text_line(x + 2u, y + 23u, 40, &AF_S, CAP[k + 2], fg, bg, 1);
     }
 }
 
@@ -877,18 +1009,92 @@ static void pui_draw_chords(void)
 static void pui_draw_key(void)
 {
     int32_t nk = polka_next_key();
-    lcd_fill(64, PUI_BOT_Y, 112, 36, T_BG);
+    char a[6], b[6];
+    polka_key_label(a, polka.key, pui_hmode());
+    polka_key_label(b, nk, pui_hmode());
+    lcd_fill(PUI_KEY_X, PUI_BOT_Y, PUI_GLASS_X - PUI_KEY_X, 36, T_BG);
     if (nk == polka.key) {
-        lcd_fill(98, PUI_BOT_Y + 4u, 44, 28, T_SEL);
-        draw_text_line(100, PUI_BOT_Y + 8u, 40, &AF_M, polka_key_name(polka.key), T_INK, T_SEL, 1);
+        lcd_fill(PUI_KEY_X + 22u, PUI_BOT_Y + 4u, 48, 28, T_SEL);
+        draw_text_line(PUI_KEY_X + 24u, PUI_BOT_Y + 8u, 44, &AF_M, a, T_INK, T_SEL, 1);
         return;
     }
-    lcd_fill(70, PUI_BOT_Y + 4u, 44, 28, T_SEL);
-    draw_text_line(72, PUI_BOT_Y + 8u, 40, &AF_M, polka_key_name(polka.key), T_INK, T_SEL, 1);
-    draw_text_line(114, PUI_BOT_Y + 8u, 12, &AF_M, ">", T_THEME, T_BG, 1);
-    lcd_fill(126, PUI_BOT_Y + 4u, 44, 28, T_THEME);
-    lcd_fill(128, PUI_BOT_Y + 6u, 40, 24, T_BG);
-    draw_text_line(130, PUI_BOT_Y + 8u, 36, &AF_M, polka_key_name(nk), T_THEME, T_BG, 1);
+    lcd_fill(PUI_KEY_X, PUI_BOT_Y + 4u, 42, 28, T_SEL);
+    draw_text_line(PUI_KEY_X + 1u, PUI_BOT_Y + 8u, 40, &AF_M, a, T_INK, T_SEL, 1);
+    draw_text_line(PUI_KEY_X + 42u, PUI_BOT_Y + 8u, 10, &AF_M, ">", T_THEME, T_BG, 1);
+    lcd_fill(PUI_KEY_X + 52u, PUI_BOT_Y + 4u, 42, 28, T_THEME);
+    lcd_fill(PUI_KEY_X + 54u, PUI_BOT_Y + 6u, 38, 24, T_BG);
+    draw_text_line(PUI_KEY_X + 54u, PUI_BOT_Y + 8u, 38, &AF_M, b, T_THEME, T_BG, 1);
+}
+
+/* EDIT's harmony mode as a beer glass (bottom right): a full mug with foam (the home key), full without (follow the
+ * chord), empty: upright (natural minor), on its side (melodic), upside down (harmonic), broken (parallel minor) */
+static void pui_draw_glass(void)
+{
+    static const uint16_t G = RGB(196, 222, 240), BEER = RGB(250, 188, 40), FOAM = RGB(255, 255, 250);
+    int32_t m = pui_hmode(), k;
+    cv_begin(40, 36, T_BG);
+    if (m == HM_MEL) {                                 /* on its side: the bottom to the left, the handle on top */
+        pui_ring(18, 12, 6, 2, G);
+        cv_rect(3, 14, 28, 18, G);
+        cv_rect(7, 16, 24, 14, T_BG);                  /* (open to the right) */
+        cv_rect(32, 31, 3, 1, G);                      /* the last drop */
+    } else {
+        int32_t full = m == HM_HOME || m == HM_FOLLOW;
+        pui_ring(28, 19, 6, 2, G);                     /* the handle */
+        cv_rect(7, 6, 20, 26, G);                      /* the glass: 2-pixel sides, a thick bottom */
+        cv_rect(9, m == HM_HARM ? 10 : 6, 16, 22, full ? BEER : T_BG);
+        if (m == HM_HARM)                              /* upside down: the bottom on top, the rim on the table */
+            cv_rect(9, 6, 16, 4, G);
+        if (m == HM_HOME) {                            /* the foam, over the rim */
+            cv_rect(7, 4, 20, 5, FOAM);
+            pui_disc(11, 4, 3, FOAM);
+            pui_disc(18, 3, 3, FOAM);
+            pui_disc(24, 4, 3, FOAM);
+            cv_rect(25, 8, 2, 6, FOAM);
+        }
+        if (m == HM_PAR) {                             /* broken: a jagged rim, a crack, shards */
+            for (k = 0; k < 5; k++)
+                cv_rect(7 + 4 * k, 6, 4, (k & 1) ? 8 : 3, T_BG);
+            cv_line(17, 14, 14, 21, G);
+            cv_line(14, 21, 18, 27, G);
+            cv_rect(1, 33, 3, 2, G);
+            cv_rect(32, 34, 4, 1, G);
+            cv_rect(35, 31, 2, 2, G);
+        }
+    }
+    cv_blit(PUI_GLASS_X, PUI_BOT_Y);
+}
+
+/* a break: PROST! and two mugs clinking on the beats (over the band) */
+static void pui_draw_prost(uint32_t clink)
+{
+    static const uint16_t BEER = RGB(250, 188, 40), FOAM = RGB(255, 255, 250), G = RGB(196, 222, 240);
+    int32_t k, side;
+    cv_begin(240, PUI_BAND_H, T_BG);
+    {                                                  /* (the big font has no "!": drawn) */
+        int32_t e = cv_text(ink_in(&AF_L, "PROST", 228), 2, &AF_L, "PROST", T_TEXT);
+        cv_rect(e + 3, 8, 5, 18, T_TEXT);
+        cv_rect(e + 3, 29, 5, 5, T_TEXT);
+    }
+    for (side = -1; side <= 1; side += 2) {
+        int32_t cx = 120 + side * (clink ? 22 : 40), tilt = clink ? 6 : 2;
+        for (k = 0; k < 40; k++) {                     /* the mug, leaning in: each row shifted */
+            int32_t x = cx - 14 - side * (k * tilt / 40) + side * tilt / 2;
+            cv_rect(x, 50 + k, 28, 1, k < 7 ? FOAM : BEER);
+            cv_rect(x, 50 + k, 2, 1, G);
+            cv_rect(x + 26, 50 + k, 2, 1, G);
+        }
+        pui_ring(cx + side * 18, 70, 9, 3, G);
+        cv_rect(cx - 14, 90, 28, 3, G);
+        if (clink)
+            pui_disc(cx - side * 14, 46, 3, FOAM);     /* a splash */
+    }
+    if (clink) {                                       /* the clink */
+        cv_rect(117, 34, 6, 2, T_ACCENT);
+        cv_line(108, 36, 102, 30, T_ACCENT);
+        cv_line(132, 36, 138, 30, T_ACCENT);
+    }
+    cv_blit(0, PUI_BAND_Y);
 }
 
 /* the reverb's mountain (bottom left): a hill when dry, a peak that grows with the setting, snow on it from 4, and
@@ -923,36 +1129,65 @@ static void pui_draw_mountain(void)
     cv_blit(2, PUI_BOT_Y);
 }
 
-/* the beat light (bottom right): a big flash on the one, a medium one on 4 in 6/8, small ones on the other beats;
+/* the beat light (bottom left, by the mountain): a big flash on the one, a medium one on 4 in 6/8, small ones on the other beats;
  * kind 0: dark */
 static void pui_draw_beat(uint32_t kind)
 {
-    cv_begin(52, 36, T_BG);
-    pui_ring(26, 18, 15, 2, T_LINE);
+    cv_begin(36, 36, T_BG);
+    pui_ring(18, 18, 14, 2, T_LINE);
     if (kind == 1u)
-        pui_disc(26, 18, 15, T_ACCENT);
+        pui_disc(18, 18, 14, T_ACCENT);
     else if (kind == 2u)
-        pui_disc(26, 18, 10, T_THEME);
+        pui_disc(18, 18, 9, T_THEME);
     else if (kind == 3u)
-        pui_disc(26, 18, 5, T_MID);
-    cv_blit(186, PUI_BOT_Y);
+        pui_disc(18, 18, 5, T_MID);
+    cv_blit(PUI_BEAT_X, PUI_BOT_Y);
 }
 
 static void pui_draw_play(void)
 {
-    uint32_t i, st = pui_state() | (pui.spk_t && fm1_ms - pui.spk_t < PUI_MSG_MS) << 4, beat, kind = pui.beat_kind;
-    int32_t v = pui_vol(), nk = polka_next_key();
+    uint32_t i, st = pui_state() | (pui.pmsg_t && fm1_ms - pui.pmsg_t < PUI_MSG_MS) << 4, beat, kind = pui.beat_kind;
+    int32_t v = pui_vol(), nk = polka_next_key(), hm = pui_hmode();
+    uint32_t prost = polka.sec == PK_BREAK;
+    if (pui.pleasure) {                                /* PLEASURE MODE: the scene, anew on every eighth note */
+        uint32_t id = (uint32_t)polka.sec << 12 | (uint32_t)polka.bar << 4 | polka.s;
+        if (polka.meter == M_68 && (polka.s & 1u))
+            id = pui.sc_id;                            /* (6/8: the eighths are two steps) */
+        if (!pui.sc_shown || id != pui.sc_id) {
+            pui.sc_t += pui.sc_shown && id != pui.sc_id;
+            pui.sc_id = id;
+            pui.sc_shown = 1;
+            sc_draw(pui.scene, pui.sc_t, polka.s);
+        }
+        pui.mode = 3;
+        return;
+    }
+    pui.sc_shown = 0;
     if (pui.dirty || pui.mode != 2u) {
         lcd_fill(0, 0, 240, 240, T_BG);
         pui.dirty = 1;
         pui.mode = 2;
     }
-    if (pui.dirty || pui.bpm != polka_tempo_shown() || pui.vol != v || pui.key != polka.key) {
+    if (pui.dirty || pui.bpm != polka_tempo_shown() || pui.vol != v || pui.key != polka.key ||
+        pui.spk_shown != polka.spk || pui.hmode_shown != hm) {
         pui.bpm = (int16_t)polka_tempo_shown();
         pui.vol = (int16_t)v;
+        pui.spk_shown = polka.spk;
         pui_draw_header();
     }
-    for (i = 0; i < NPART; i++) {                      /* the musicians: a new level, a flash, its end, the volume */
+    if (prost) {                                       /* a break: PROST! over the band */
+        uint32_t f = (uint32_t)polka.bar << 4 | (polka.meter == M_68 ? polka.s / 6u : polka.s / 2u);
+        if (pui.dirty || !pui.prost || pui.prost_id != f) {
+            pui.prost = 1;
+            pui.prost_id = (uint8_t)f;
+            pui_draw_prost(!(f & 1u));
+        }
+    } else if (pui.prost) {                            /* .. over: the band again */
+        pui.prost = 0;
+        for (i = 0; i < NPART; i++)
+            pui.level[i] = 0xFFu;
+    }
+    for (i = 0; i < NPART && !prost; i++) {                      /* the musicians: a new level, a flash, its end, the volume */
         uint32_t ins = PUI_INST[i], f = polka.flash[ins];
         uint32_t vl = pui.target == i + 1u ? 1u + pui.ivol[ins] * 50u / 1023u : 0u;
         int dark = pui.dark[i];
@@ -962,7 +1197,10 @@ static void pui_draw_play(void)
             dark = song.playing;
         } else if (dark && fm1_ms - pui.flash_t[i] >= PUI_FLASH_MS)
             dark = 0;
-        if (pui.dirty || pui.level[i] != polka.level[ins] || dark != pui.dark[i] || pui.vline[i] != vl) {
+        if (pui.dirty || pui.level[i] != polka.level[ins] || dark != pui.dark[i] || pui.vline[i] != vl ||
+            (ins == PK_ACC && pui.bone_shown != polka.bone)) {
+            if (ins == PK_ACC)
+                pui.bone_shown = polka.bone;
             pui.level[i] = polka.level[ins];
             pui.dark[i] = (uint8_t)dark;
             pui.vline[i] = (uint8_t)vl;
@@ -974,14 +1212,18 @@ static void pui_draw_play(void)
         pui.uboot = ui.uboot;
         pui_draw_state();
     }
-    if (pui.dirty || pui.pos != polka.pos || pui.dial_shown != pui.dial || pui.key != polka.key) {
+    if (pui.dirty || pui.pos != polka.pos || pui.dial_shown != pui.dial || pui.key != polka.key || pui.hmode_shown != hm) {
         pui.pos = polka.pos;
         pui.dial_shown = pui.dial;
         pui_draw_chords();
     }
-    if (pui.dirty || pui.key != polka.key || pui.next_key != nk) {
+    if (pui.dirty || pui.key != polka.key || pui.next_key != nk || pui.hmode_shown != hm) {
         pui.next_key = (int8_t)nk;
         pui_draw_key();
+    }
+    if (pui.dirty || pui.hmode_shown != hm) {
+        pui.hmode_shown = (uint8_t)hm;
+        pui_draw_glass();
     }
     if (pui.dirty || pui.rev != polka.rev) {
         pui.rev = polka.rev;
@@ -1004,6 +1246,10 @@ static void pui_draw_play(void)
 
 static void polka_draw(void)
 {
+    if (!song.playing && pui.pleasure) {               /* the song over: business again */
+        pui.pleasure = 0;
+        pui.dirty = 1;
+    }
     if (song.playing)
         pui_draw_play();
     else
@@ -1013,10 +1259,12 @@ static void polka_draw(void)
 
 /* ------------------------------------------------------------------ LEDs --- */
 /* lit: PLAY green while the band plays, its own LED while an outro is coming; an OCT for its break; GLO while an
- * instrument has MASTER; SAVE a moment after saving; the keys of the melodies' notes. Breathing: SEL while it can
- * re-anchor the key; SAVE while it must be held; FX while SPEAKER MODE is on; HOME while it is held. The faint glow
- * (v0.31: the brighter of the two): every other button that does something now (the start screen: PLAY, OCT- OCT+,
- * SAVE, GLO, FX, HOME; playing: OCT- OCT+, SEL, GLO, FX) */
+ * instrument has MASTER; SAVE a moment after saving; ARP while SPEAKER MODE is on; LFO while the claps are on; FX
+ * while it is held; HOME while it is held (the start screen) or PLEASURE MODE is on; the keys of the melodies' notes,
+ * or the singer's keys while it sings. Breathing: SEL while it can re-anchor the key; SAVE while it must be held; LFO
+ * after 16 bars without claps. The faint glow (v0.31: the brighter of the two): every other button that does
+ * something now (the start screen: PLAY, OCT- OCT+, SAVE, GLO, ARP, EDIT, LFO, FX, HOME; playing: OCT- OCT+, SEL,
+ * GLO, ARP, EDIT, LFO, FX, HOME). (The LEDs have one colour each: no red, no amber.) */
 static void polka_leds(void)
 {
     uint8_t nl[FM1_NCOL] = {0}, nd[FM1_NCOL] = {0}, nb[FM1_NCOL] = {0};
@@ -1034,7 +1282,9 @@ static void polka_leds(void)
         led_put(nd, panel.btn[B_OCTUP], 1);
         led_put(nd, panel.btn[B_SCL], 1);
         led_put(nd, panel.btn[B_GLO], 1);
-        led_put(nd, panel.btn[B_FX], 1);
+        led_put(nd, panel.btn[B_HOME], 1);
+        led_put(nl, panel.btn[B_HOME], pui.pleasure);
+        led_put(nb, panel.btn[B_LFO], !polka.claps && polka.claps_off >= 16u);
         led_put(nl, panel.btn[B_OCTUP], up == BRK_UP || up == BRK_PLAIN_UP);
         led_put(nl, panel.btn[B_OCTDN], up == BRK_DOWN || up == BRK_PLAIN_DOWN);
         led_put(nl, panel.btn[B_SCL], polka.sel_req != 0u);
@@ -1042,6 +1292,10 @@ static void polka_leds(void)
         if (st == 3u || st == 4u)
             led_put(nl, panel.btn[B_PLAY], 1);
         nl[LED_PLAY_GREEN >> 3] |= (uint8_t)(1u << (LED_PLAY_GREEN & 7u));
+        if (ps.note >= 0 || (fm1_in.notes & ((1u << PS_KEYS) - 1u)))   /* the singer: its own keys */
+            for (k = 0; k < PS_KEYS; k++)
+                led_put(nl, 14u + k, (fm1_in.notes >> k) & 1u);
+        else
         for (i = 0; i < NPART; i++)                    /* the keys: the melodies' notes (F3 .. G5, folded in) */
             for (k = 0; k < polka.mel_n[i] && k < 3u; k++) {
                 int32_t n = polka.mel[i][k];
@@ -1058,16 +1312,23 @@ static void polka_leds(void)
         led_put(nd, panel.btn[B_OCTUP], 1);
         led_put(nd, panel.btn[B_SAVE], 1);
         led_put(nd, panel.btn[B_GLO], 1);
-        led_put(nd, panel.btn[B_FX], 1);
         led_put(nd, panel.btn[B_HOME], 1);
         led_put(nl, panel.btn[B_HOME], pui.home_down);
+        for (k = 0; k < PS_KEYS; k++)                  /* the singer's keys */
+            led_put(nl, 14u + k, (fm1_in.notes >> k) & 1u);
         led_put(nb, panel.btn[B_SAVE], full);
         led_put(nl, panel.btn[B_SAVE], pui.save_down && pui.save_long);
         led_put(nl, panel.btn[B_OCTDN], (pui.oct_down & 1u) != 0u);
         led_put(nl, panel.btn[B_OCTUP], (pui.oct_down & 2u) != 0u);
     }
+    led_put(nd, panel.btn[B_ARP], 1);
+    led_put(nd, panel.btn[B_EDIT], 1);
+    led_put(nd, panel.btn[B_LFO], 1);
+    led_put(nd, panel.btn[B_FX], 1);
     led_put(nl, panel.btn[B_GLO], pui.target != 0u);
-    led_put(nl, panel.btn[B_FX], polka.spk != 0u);
+    led_put(nl, panel.btn[B_ARP], polka.spk != 0u);
+    led_put(nl, panel.btn[B_LFO], polka.claps != 0u);
+    led_put(nl, panel.btn[B_FX], pui_btn(B_FX));
     fm1_led_dim_level(0);                              /* the brighter of the two glows (v0.31; 0.3 had the darker) */
     for (c = 0; c < FM1_NCOL; c++) {
         nd[c] &= (uint8_t)~(nl[c] | nb[c]);
