@@ -1230,6 +1230,8 @@ static __attribute__((noinline)) void seq_enter(track_t *t, uint32_t top, uint32
     rec_hold(t, t->seq_idx, len);
 }
 
+#include "polka.c"                         /* Polka-FM: the band writes each step as it starts (polka_step) */
+
 static void seq_tick(track_t *t, uint32_t n)
 {
     uint32_t period, len, top;
@@ -1257,6 +1259,8 @@ static void seq_tick(track_t *t, uint32_t n)
         t->seq_pos = top ? (chain.running ? chain.carry : 0u) : t->seq_pos - cur_len;
         t->seq_idx = (uint16_t)((t->seq_idx + 1u) % len);
         seq_enter(t, top, len);
+        if (polka.on)
+            polka_step(t, top);
         if (t->p[P_SQNT] && !t->nd_fired)
             seq_play_on(t, period);                 /* QUANTIZE ON: every step on its start, as before 1.2 */
         else

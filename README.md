@@ -3,6 +3,7 @@
 Polka-FM turns the M-VAVE FM-1 into a polka machine. It is a fork of Felucca (below).
 
 - **Install:** plug in the FM-1 and open <https://thsim42.github.io/Polka-FM/> in Chrome or Edge ([details](INSTALL-TEST-BUILD.md))
+- **Controls:** see [POLKA.md](POLKA.md). Short version: MASTER volume, SELECT tempo, ALGORITHM chord (F7 / Bb / Eb), KNOB 1–4 the four musicians, PLAY intro / outro (hold to stop).
 - Every push is built by GitHub Actions (`.github/workflows/build.yml`); the firmware is under the run's *Artifacts*.
 
 ---

@@ -53,6 +53,10 @@
                                     * main.c turns 2ND CORE off), not a restart: as Felucca's own second core did */
 #define FM1_CRASH_CTX_N 1u         /* chip/fm1_irq.h: the registers of the last crash only (80 B of .noinit; four would
                                     * not fit beside the project slots) */
+#ifndef POLKA_FM
+#define POLKA_FM 1               /* Polka-FM: the polka band and its own controls instead of Felucca's UI (polka.c,
+                                  * polka_ui.c, main.c); 0 builds Felucca as it was */
+#endif
 #ifndef FELUCCA_VERSION
 #define FELUCCA_VERSION "v1.8.4" /* shown in the menu, the console and the editor; build.py --release X.Y */
 #endif
@@ -134,4 +138,7 @@ static __attribute__((noinline)) int c1_wait(void) { return fm1_cpu1_wait(); }  
 #endif
 #include "keytouch.c"           /* 1.8 AFTERTOUCH: the keys' pressure (MPL-2.0, from fm1-base) */
 #include "master.c"              /* the MASTER pot (#137: read before the audio starts) */
+#if POLKA_FM
+#include "polka_ui.c"            /* Polka-FM: the knobs, PLAY, the screen (the band: polka.c, in seq.c) */
+#endif
 #include "main.c"
