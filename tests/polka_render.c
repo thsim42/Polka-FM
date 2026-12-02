@@ -2,9 +2,9 @@
  * Polka-FM: the band on the host (src/polka.c through hostsim.c, the firmware's own sources), to a WAV, with checks.
  *   cc -O2 -w $HALI -Ibuild/gen -Ifirmware/src -o build/host/polka_render tests/polka_render.c -lm
  *   build/host/polka_render OUT.wav [SCRIPT]
- * SCRIPT (default the demo): one letter per bar of the song after the intro: B b-flat, E e-flat, F f7; a digit
- * string after '@' sets the levels (clarinet accordion baritone tuba) from that bar on; 'O' presses PLAY (the outro).
- * Checks: no clipping, at most 8 voices, the transport stops on its own after the outro, no voice left. */
+ *   build/host/polka_render OUT.wav SCRIPT METER REVERB     (METER 0 4/4, 1 3/4, 2 6/8; REVERB 0..10)
+ * SCRIPT (default the demo): one token per bar of the song (see main). Checks: no clipping, at most 8 voices, the
+ * transport stops on its own after the outro, no voice left, every break lands in its new key. */
 #define main hostsim_main
 #include "hostsim.c"
 #undef main
@@ -21,12 +21,15 @@ static uint32_t voices_now(void)
 int main(int argc, char **argv)
 {
     /* one token per bar of the song: c the root chord, a b d e the chord knob's other places (low IV, low V, high IV,
-     * high V), asked for at the bar line (prepared on beats 3 and 4); upper case: asked for just before beat 4;
-     * '-' no change; '<' '>' OCT- / OCT+ (with the bar's token after it); @tuba,horn,acc,clar levels 0..5; O the outro */
-    const char *script = argc > 2 ? argv[2]
-        : "cc-b -cbc cc-d -c-c @2223 cbc- dcbC ecdc @3334 >c-b- cdcb <c-b- @1115 abca edcB @5251 cc-b dcbc O";
+     * high V), asked for at the bar line (prepared on the last two beats); upper case: asked for just before the last
+     * beat; '-' no change; '>' '<' OCT+ / OCT- (a break up to the IV / down to the V), '}' '{' the same held (a break,
+     * no key change), 'S' SEL (the chord sounding becomes the key), each with the bar's token after it;
+     * @tuba,horn,acc,clar levels 0..5; O the outro */
+    const char *script = argc > 2 && argv[2][0] ? argv[2]
+        : "cc-b -cbc cc-d -c-c @2223 cbc- dcbC ecdc @3334 >c-b- cdcb c-b- <c-b- @1115 abca edcB }c @5251 cc-b dcbc O";
+    uint32_t meter = argc > 3 ? (uint32_t)atoi(argv[3]) % PK_NMETER : M_44, breaks = 0, landed_ok = 1;
     const char *sp = script;
-    uint32_t i, f, frames = 0, vmax = 0, clips = 0, bars = 0, stopped_at = 0, max_frames = 120u * FS;
+    uint32_t i, f, frames = 0, vmax = 0, clips = 0, bars = 0, stopped_at = 0, max_frames = 200u * FS;
     int32_t peak = 0, late = -3;
     FILE *w;
     if (argc < 2 || !(w = fopen(argv[1], "wb"))) {
@@ -39,7 +42,10 @@ int main(int argc, char **argv)
     for (i = 0; i < NPART; i++)
         host_preset(&trk[i], ENGI_FM6, 0);
     polka_band();
-    song.g[G_BPM] = 124;
+    polka.meter = (uint8_t)meter;
+    if (argc > 4)
+        polka_set_rev((uint32_t)atoi(argv[4]));
+    polka_set_bpm(124);
     polka_start();
     wav_hdr(w, 0);
     for (f = 0; f < max_frames; f += CTL) {
@@ -49,14 +55,19 @@ int main(int argc, char **argv)
             last_bar = polka.song_bars;
             while (*sp == ' ')
                 sp++;
-            while (*sp == '@' || *sp == '<' || *sp == '>') {
+            while (*sp == '@' || *sp == '<' || *sp == '>' || *sp == '{' || *sp == '}' || *sp == 'S') {
                 if (*sp == '@') {
                     for (i = 0; i < NPART && sp[1 + i] >= '0' && sp[1 + i] <= '5'; i++)
                         polka_set_level(PK_TUBA - i, (uint32_t)(sp[1 + i] - '0'));   /* knob order: tuba first */
                     sp += 1 + i;
+                } else if (*sp == 'S') {
+                    sp++;
+                    if (!polka_sel())
+                        printf("SEL not taken at song bar %u\n", polka.song_bars);
                 } else {
-                    int32_t k = polka.req_key + (*sp++ == '>' ? 1 : -1);
-                    polka.req_key = (int8_t)(k < -1 ? -1 : k > 1 ? 1 : k);
+                    char c = *sp++;
+                    breaks += (uint32_t)polka_break(c == '>' ? BRK_UP : c == '<' ? BRK_DOWN : c == '}' ? BRK_PLAIN_UP
+                                                                                                  : BRK_PLAIN_DOWN);
                 }
                 while (*sp == ' ')
                     sp++;
@@ -74,7 +85,15 @@ int main(int argc, char **argv)
                 sp++;
             bars++;
         }
-        if (late >= -2 && polka.sec == PK_SONG && polka.s == 5u) {   /* asked for before beat 4 */
+        {   /* a break's landing: its key, on the I */
+            static uint32_t was_break, want_key;
+            if (polka.sec == PK_BREAK && !was_break)
+                want_key = (uint32_t)(int32_t)polka.brk_key;
+            if (was_break && polka.sec != PK_BREAK && (polka.key != (int8_t)want_key || polka.pos != 0))
+                landed_ok = 0;
+            was_break = polka.sec == PK_BREAK;
+        }
+        if (late >= -2 && polka.sec == PK_SONG && polka.s + 3u == pk_len()) {   /* asked for before the last beat */
             polka.req_pos = (int8_t)late;
             late = -3;
         }
@@ -84,9 +103,11 @@ int main(int argc, char **argv)
             static uint32_t last_pos = 0xFFFFFFFFu;
             uint32_t pos = (uint32_t)polka.sec << 16 | (uint32_t)polka.bar << 4 | polka.s;
             if (pos != last_pos) {
-                static const char SEC[4] = "-IST";
+                static const char SEC[5] = "-ISOB";
+                char cn[8];
                 last_pos = pos;
-                printf("%c%02u.%u %-3s %u%u%u%u t%u |", SEC[polka.sec & 3u], polka.bar, polka.s, POLKA_CHORD_NAME[polka.cur.key + 1][polka.cur.fn + 1],
+                polka_chord_name(cn, polka.cur.key, polka.cur.fn);
+                printf("%c%02u.%02u %-3s %u%u%u%u t%u |", SEC[polka.sec % 5u], polka.bar, polka.s, cn,
                        polka.level[3], polka.level[2], polka.level[1], polka.level[0], polka.trans);
                 for (i = NPART; i-- > 0;) {                /* (knob order: tuba first) */
                     const step_t *st = &trk[i].step[trk[i].seq_idx];
@@ -121,7 +142,9 @@ int main(int argc, char **argv)
     fseek(w, 0, SEEK_SET);
     wav_hdr(w, frames);
     fclose(w);
-    printf("polka: %.1f s, %u song bars, peak %d, clips %u, voices at most %u, stopped %s, voices left %u\n",
-           frames / (double)FS, bars, peak, clips, vmax, stopped_at ? "yes" : "NO", voices_now());
-    return clips || vmax > NVOICE || !stopped_at || voices_now() || peak < 1000;
+    printf("polka %s: %.1f s, %u song bars, %u breaks (landed %s), key %s, peak %d, clips %u, voices at most %u, "
+           "stopped %s, voices left %u\n", POLKA_METER_NAME[meter], frames / (double)FS, bars, breaks,
+           landed_ok ? "ok" : "WRONG", polka_key_name(polka.key), peak, clips, vmax, stopped_at ? "yes" : "NO",
+           voices_now());
+    return clips || vmax > NVOICE || !stopped_at || voices_now() || peak < 1000 || !landed_ok;
 }
