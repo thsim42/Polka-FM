@@ -2,6 +2,8 @@
 #   polka-fm-<commit>.fwsc       the package (install with the page below or tools/fm1_install.py)
 #   install-polka-fm-<commit>.html  one-file installer page with the package inside (Chrome or Edge)
 #   polka-fm-<commit>-app.bin    the bare app, for debugging
+# On main, the installer page is also published to GitHub Pages: one permanent link, always the latest build
+# (https://thsim42.github.io/Polka-FM/). Needs Settings > Pages > Source: GitHub Actions.
 # See INSTALL-TEST-BUILD.md for loading it onto an FM-1.
 name: build
 
@@ -79,3 +81,34 @@ jobs:
           name: polka-fm-${{ steps.name.outputs.short }}
           path: out/
           retention-days: 30
+
+      - name: Installer site (main only)
+        if: github.ref == 'refs/heads/main'
+        run: |
+          mkdir -p site
+          cp "out/install-polka-fm-${{ steps.name.outputs.short }}.html" site/index.html
+          cp "out/polka-fm-${{ steps.name.outputs.short }}.fwsc" site/polka-fm-latest.fwsc
+          cp out/SHA256SUMS out/LICENSE out/LICENSING.md site/
+          cp -r out/LICENSES site/
+
+      - uses: actions/upload-pages-artifact@v3
+        if: github.ref == 'refs/heads/main'
+        with:
+          path: site/
+
+  pages:
+    if: github.ref == 'refs/heads/main'
+    needs: firmware
+    runs-on: ubuntu-24.04
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    steps:
+      - id: deploy
+        uses: actions/deploy-pages@v4

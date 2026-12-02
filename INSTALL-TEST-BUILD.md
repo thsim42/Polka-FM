@@ -1,10 +1,21 @@
-# Load a test build onto your FM-1
-
-Every push to GitHub builds Polka-FM automatically. This is how you put one of those builds on your FM-1.
+# Install Polka-FM on your FM-1
 
 You need a computer with **Chrome or Edge** and a **USB data cable** plugged straight into the computer (no hub).
 
-## 1. Download the build
+## The quick way: one link
+
+1. Turn the FM-1 on and connect it by USB.
+2. Open **<https://thsim42.github.io/Polka-FM/>** in Chrome or Edge.
+3. Click **Install** and allow MIDI access when the browser asks.
+4. Wait. Don't unplug the cable. The FM-1 restarts by itself when it's done (about a minute).
+
+The link always has the latest build of `main`. The page shows its commit (**Polka-FM xxxxxxx**) under the Install button.
+
+## Testing a branch or pull request
+
+Builds that aren't on `main` yet aren't on the link. Get them from GitHub instead:
+
+### 1. Download the build
 
 1. On GitHub, open the repo's **Actions** tab (or the **Checks** tab of a pull request).
 2. Tap the newest green **build** run for the branch you want.
@@ -15,7 +26,7 @@ You need a computer with **Chrome or Edge** and a **USB data cable** plugged str
 
 Builds are kept for 30 days. You must be signed in to GitHub to download them.
 
-## 2. Install
+### 2. Install
 
 1. Turn the FM-1 on and connect it by USB.
 2. Double-click `install-polka-fm-xxxxxxx.html`. It opens in your browser. If it opens somewhere else, drag it onto a Chrome or Edge window.
@@ -27,7 +38,7 @@ That's it. Repeat with a newer build whenever you want; no other steps.
 
 ## If something goes wrong
 
-**The browser won't give MIDI access to a file it opened from disk.** Serve the folder instead. In a terminal, inside the unzipped folder:
+**The browser won't give MIDI access to the downloaded page.** Serve the folder instead. In a terminal, inside the unzipped folder:
 
 ```
 python3 -m http.server 8000

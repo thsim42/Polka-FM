@@ -15,6 +15,14 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "web"))
 import make_site  # noqa: E402  (same page, same checks as the published installer)
 
+REBRAND = [
+    ("<title>Felucca</title>", "<title>Polka-FM installer</title>"),
+    ("<h1>Felucca</h1>", "<h1>Polka-FM</h1>"),
+    ("say(`Felucca ${meta.version}`);", "say(meta.version);"),
+    ('beta: "Felucca 1.0 is a field-testing release; please report problems on GitHub.',
+     'beta: "Polka-FM is a test build of a fork of Felucca; report problems at github.com/thsim42/Polka-FM.'),
+]
+
 
 def main(pkg, label, out):
     raw = Path(pkg).read_bytes()
@@ -33,6 +41,10 @@ def main(pkg, label, out):
         if html.count(mark) != 1:
             raise SystemExit(f"index_pkg.html must contain {mark} once; update make_dev_installer.py")
     html = html.replace("/*LIB*/", lib).replace("/*META*/", meta)
+    for old, new in REBRAND:                        # Polka-FM's name on the page; Felucca's credits stay
+        if html.count(old) != 1:
+            raise SystemExit(f"index_pkg.html: {old!r} not found once; update REBRAND in make_dev_installer.py")
+        html = html.replace(old, new)
     Path(out).write_text(html, encoding="utf-8")
     print(f"installer: {out} ({len(html)} B), {label}, {product}")
 
