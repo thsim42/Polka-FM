@@ -867,7 +867,7 @@ static void pui_draw_chords(void)
         lcd_fill(x, PUI_CHORD_Y, 44, PUI_CHORD_H, next ? T_THEME : bg);
         if (next)
             lcd_fill(x + 2u, PUI_CHORD_Y + 2u, 40, PUI_CHORD_H - 4u, bg);
-        polka_chord_name(name, polka.key, PK_POS_FN[k + 2]);
+        polka_chord_name(name, polka.key, PK_POS_FN[k + 2], polka.hmode % PK_NHMODE);
         draw_text_line(x + 2u, PUI_CHORD_Y + 4u, 40, &AF_M, name, fg, bg, 1);
         draw_text_line(x + 2u, PUI_CHORD_Y + 23u, 40, &AF_S, CAP[k + 2], fg, bg, 1);
     }

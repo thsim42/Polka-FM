@@ -27,7 +27,9 @@ int main(int argc, char **argv)
      * high V), asked for at the bar line (prepared on the last two beats); upper case: asked for just before the last
      * beat; '-' no change; '>' '<' OCT+ / OCT- (a break up to the IV / down to the V), '}' '{' the same held (a break,
      * no key change), 'S' SEL (the chord sounding becomes the key), each with the bar's token after it;
-     * @tuba,horn,acc,clar levels 0..5 (knob 3: 0..6, 4..6 the trombone); H1 .. H6 the harmony mode; O the outro */
+     * @tuba,horn,acc,clar levels 0..5 (knob 3: 0..6, 4..6 the trombone); H1 .. H6 the harmony mode; O the outro;
+     * v0.4's beer tent: '*' the claps on / off, '!' a "Hey!" (LFO held), Knn the singer holds key nn (00 .. 26, F3
+     * up; K-- lets go), 'Y' FX (every note yodels) on / off */
     const char *script = argc > 2 && argv[2][0] ? argv[2]
         : "cc-b -cbc cc-d -c-c @2223 cbc- dcbC ecdc @3334 >c-b- cdcb c-b- <c-b- @1115 abca edcB }c @5251 cc-b dcbc O";
     uint32_t meter = argc > 3 ? (uint32_t)atoi(argv[3]) % PK_NMETER : M_44, breaks = 0, landed_ok = 1;
@@ -46,6 +48,7 @@ int main(int argc, char **argv)
     for (i = 0; i < NPART; i++)
         host_preset(&trk[i], ENGI_FM6, 0);
     polka_band();
+    kb_boot_hold = 1;                                    /* (as main.c: the keys are the singer's, not track 1's) */
     polka.meter = (uint8_t)meter;
     if (argc > 4)
         polka_set_rev((uint32_t)atoi(argv[4]));
@@ -66,8 +69,21 @@ int main(int argc, char **argv)
             last_bar = polka.song_bars;
             while (*sp == ' ')
                 sp++;
-            while (*sp == '@' || *sp == '<' || *sp == '>' || *sp == '{' || *sp == '}' || *sp == 'S' || *sp == 'H') {
-                if (*sp == 'H' && sp[1] >= '1' && sp[1] <= '6') {   /* H1 .. H6: the harmony mode (EDIT) */
+            while (*sp == '@' || *sp == '<' || *sp == '>' || *sp == '{' || *sp == '}' || *sp == 'S' || *sp == 'H' ||
+                   *sp == '*' || *sp == '!' || *sp == 'K' || *sp == 'Y') {
+                if (*sp == '*') {
+                    polka.claps = !polka.claps;
+                    sp++;
+                } else if (*sp == '!') {
+                    polka.hey_req = 1;
+                    sp++;
+                } else if (*sp == 'Y') {
+                    ps.fx = !ps.fx;
+                    sp++;
+                } else if (*sp == 'K') {                    /* the singer: one key held */
+                    fm1_in.notes = sp[1] == '-' ? 0u : 1u << ((sp[1] - '0') * 10 + (sp[2] - '0'));
+                    sp += 3;
+                } else if (*sp == 'H' && sp[1] >= '1' && sp[1] <= '6') {   /* H1 .. H6: the harmony mode (EDIT) */
                     polka.hmode = (uint8_t)(sp[1] - '1');
                     sp += 2;
                 } else if (*sp == '@') {
@@ -173,6 +189,17 @@ int main(int argc, char **argv)
                 printf("\n");
             }
         }
+        if (getenv("CROWD")) {                          /* the beer tent's sounds as they start */
+            static uint32_t c0, h0, p0, s0;
+            if (ps.clap_t && !c0) printf("clap at %u.%u\n", polka.bar, polka.s);
+            c0 = ps.clap_t;
+            if (ps.hey_t && !h0) printf("hey at bar %u step %u\n", polka.bar, polka.s);
+            if (ps.prost_t && !p0) printf("prost at sec %u bar %u step %u\n", polka.sec, polka.bar, polka.s);
+            if ((ps.note >= 0) != (s0 != 0)) printf("singer %s note %d\n", ps.note >= 0 ? "on" : "off", ps.note);
+            h0 = ps.hey_t;
+            p0 = ps.prost_t;
+            s0 = ps.note >= 0;
+        }
         if (voices_now() > vmax)
             vmax = voices_now();
         for (i = 0; i < CTL; i++) {
@@ -188,6 +215,12 @@ int main(int argc, char **argv)
             stopped_at = f;
         if (stopped_at && f > stopped_at + 3u * FS)      /* the tails ring out */
             break;
+    }
+    for (i = 0; i < NPART; i++) {                    /* (a voice left: which) */
+        uint32_t k;
+        for (k = 0; k < NVOICE; k++)
+            if (trk[i].v[k].active)
+                printf("voice left: part %u note %u stage %u\n", i, trk[i].v[k].note, trk[i].v[k].stage);
     }
     fseek(w, 0, SEEK_SET);
     wav_hdr(w, frames);

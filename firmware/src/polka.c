@@ -47,7 +47,7 @@
  * plays at most 3 notes: 6 at most, the release tails in the 2 left. polka.on is 0 until polka_ui.c turns the band
  * on: the host tests and Felucca's own sequencer behave as before. */
 
-#define POLKA_VERSION "0.31"               /* (the installer page shows it: .github/workflows/build.yml) */
+#define POLKA_VERSION "0.4"               /* (the installer page shows it: .github/workflows/build.yml) */
 
 enum { PK_CLAR, PK_ACC, PK_HORN, PK_TUBA };
 enum { PK_IDLE, PK_INTRO, PK_SONG, PK_OUTRO, PK_BREAK };
@@ -85,6 +85,10 @@ static struct {
     volatile uint8_t bone;                /* knob 3 is the trombone (levels 4 .. 6): its patch is on the part */
     volatile uint8_t hey_beat;            /* the crowd's "Hey!" on this beat: the soloists rest (polka_sound.c) */
     volatile uint8_t duck;                /* the singer sings: the clarinet and the trombone a little softer */
+    volatile uint8_t claps;               /* the beer tent claps along (LFO, polka_ui.c) */
+    volatile uint8_t claps_off;           /* bars played without them (LFO's reminder after 16) */
+    volatile uint8_t hey_req;             /* LFO held: a "Hey!" on the next Hey beat */
+    volatile uint8_t clap_go, hey_go, prost_go;   /* the sounds to start now (polka_clock -> polka_sound.c) */
     volatile uint8_t meter;               /* M_44 .. (changed only while stopped) */
     volatile int8_t req_pos;              /* the chord knob's place, -2..2 (polka_ui.c: once the knob rests) */
     volatile int8_t req_key;              /* the key asked for (while stopped: a slot loaded) */
@@ -542,6 +546,35 @@ static void pk_break_end(void)
     pk_rit_end();
 }
 
+/* the beer tent (v0.4), each step: the claps on the backbeat (4/4: 2 and 4; 3/4: 2 and 3; 6/8: 1 and 4), the
+ * "Hey!" asked for on its beat (4/4 and 6/8: the 4th, 3/4: the 1st; the soloists rest on it: pk_event_after), a
+ * "Prost!" on the first beat of every break */
+static void pk_crowd(void)
+{
+    uint32_t s = polka.s, hs = polka.meter == M_34 ? 0u : 6u;
+    int song = polka.sec == PK_SONG || polka.sec == PK_BREAK;
+    if (polka.claps && song && (polka.meter == M_44 ? (s == 2u || s == 6u)
+                                : polka.meter == M_34 ? (s == 2u || s == 4u) : (s == 0u || s == 6u)))
+        polka.clap_go = 1;
+    if (!s && polka.sec != PK_IDLE && polka.sec != PK_INTRO) {
+        if (polka.claps)
+            polka.claps_off = 0;
+        else if (polka.claps_off < 255u)
+            polka.claps_off++;
+    }
+    if (polka.hey_beat && (s >> 1) != (hs >> 1))
+        polka.hey_beat = 0;
+    if (polka.hey_req && s == hs && polka.sec == PK_SONG) {
+        polka.hey_req = 0;
+        polka.hey_beat = 1;
+        polka.hey_go = 1;
+    }
+    if (polka.sec == PK_BREAK && polka.bar == 0u && s == 0u)
+        polka.prost_go = 1;
+    if (polka.sec == PK_IDLE)
+        polka.hey_req = polka.hey_beat = 0;
+}
+
 static void polka_clock(uint32_t top)
 {
     uint32_t len = pk_len();
@@ -603,6 +636,7 @@ static void polka_clock(uint32_t top)
         polka.tempo_pct = (uint8_t)(polka.bar >= PK_OUTRO_BARS ? 60u : 100u - 33u * polka.s / len);
         pk_tempo();
     }
+    pk_crowd();
     {
         int32_t p = pk_mel_pitch_now();
         if (p)
@@ -1742,5 +1776,8 @@ static void polka_band(void)
     song.g[G_SWING] = 0;
     song.g[G_CLOCK] = 0;
     polka_set_rev(PK_REV_DEF);
+    voice_budget = NVOICE - 1u;                        /* (the singer's voice: polka_sound.c) */
     polka.on = 1;
 }
+
+#include "polka_sound.c"                  /* the singer, the claps, "Hey!", "Prost!" (v0.4) */
