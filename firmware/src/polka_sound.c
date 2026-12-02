@@ -6,7 +6,7 @@
  * consonants from noise. Included at the end of polka.c (the audio ISR runs it; polka_ui.c sets the requests).
  *
  * The singer: one voice (the band's parts share the other 7 of the 8: polka_band sets voice_budget). The keys play it
- * (F3 .. G5 as the keys are), the last key pressed sounds; a key let go with others held goes back to the highest
+ * (F3 .. G5 as the keys are; v0.5: not the lowest F and F#, the hidden chords' keys, nor, before PLAY, the intro keys), the last key pressed sounds; a key let go with others held goes back to the highest
  * of them, legato. "Aah" on every note (v0.41), a little louder the higher it is and when it rises, softer low and
  * falling. Held 0.5 s a vibrato fades in; held 1.5 s it yodels: a hard flip up to the octave and back, 10 flips a
  * second at any tempo, "aah" below and "ee"/"eh" on top, bright and pressed like a yell (v0.41). FX held: every
@@ -14,6 +14,15 @@
  * (polka.duck). */
 
 #define PS_KEYS 27u
+#define PS_KEY_F 0x1u                     /* v0.5: the lowest F and F# show the hidden chords (polka_ui.c): no singer */
+#define PS_KEY_FS 0x2u
+#define PS_INTRO_KEYS (1u << 13 | 1u << 15 | 1u << 17 | 1u << 20 | 1u << 22)   /* OP6 PIT GLO MONO POLY: the intros
+                                                                              * before PLAY (no singer then) */
+/* the keys the singer sings: all but the low F and F#, and while the band is stopped not the intro keys */
+static uint32_t ps_key_mask(void)
+{
+    return ((1u << PS_KEYS) - 1u) & ~(PS_KEY_F | PS_KEY_FS | (polka.sec == PK_IDLE ? PS_INTRO_KEYS : 0u));
+}
 #define PS_HEY_N 3u
 #define PS_PROST_N 2u
 #define PS_VIB_INC ((uint32_t)(5602ull * 4294967296ull / 1000ull / FS))   /* 5.6 Hz */
@@ -122,7 +131,7 @@ static void ps_vowel(int32_t vt, int32_t talk)
 /* the singer's keys: a new note, a legato step back to a key still held, the end */
 static void ps_keys(void)
 {
-    uint32_t cur = fm1_in.notes & ((1u << PS_KEYS) - 1u), on = cur & ~ps.keys, k;
+    uint32_t cur = fm1_in.notes & ps_key_mask(), on = cur & ~ps.keys, k;
     int32_t n = -1;
     if (on) {
         for (k = PS_KEYS; k-- > 0;)

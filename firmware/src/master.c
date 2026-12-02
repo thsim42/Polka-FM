@@ -33,7 +33,11 @@ static void master_boot(void)
         int32_t a = fm1_adc_read(FM1_ADC_MASTER);
         if (a >= 0) {
             master_knob = a * 16;
+#if POLKA_FM
+            song.master_q12 = master_of_pot((uint32_t)a * 3u / 5u);   /* (polka_ui.c PUI_MASTER: v0.5's scale) */
+#else
             song.master_q12 = master_of_pot((uint32_t)a);
+#endif
             return;
         }
     }                                                   /* (no reading: felucca_init's level, the loop glides on) */

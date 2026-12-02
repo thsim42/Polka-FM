@@ -55,9 +55,11 @@
 #define PUI_TARGET_MS 4000u              /* GLO's instrument, MASTER untouched this long: back to ALL */
 #define PUI_MSG_MS 1600u
 #define PUI_BIG_MS 2000u                    /* v0.41: the start screen's big glass, after EDIT is let go */
+#define PUI_EDIT_MS 1500u                   /* v0.5: playing, the harmony mode EDIT clicked to is taken this long after */
 #define PUI_MOO_MS 1300u
 #define PUI_NSLOT 5u
 #define PUI_HOME_MS 3000u                /* HOME held this long: the reset */
+#define PUI_MASTER(v) ((v) * 3u / 5u)    /* v0.5: MASTER's top is the old 60 % (~9 dB quieter), the same curve */
 #define PUI_SLOTS_MAGIC_V1 0x504B5331u   /* "PKS1" (v0.3) */
 #define PUI_SLOTS_MAGIC 0x504B5332u      /* "PKS2" (v0.31: SPEAKER MODE, the new reverb scale) */
 
@@ -107,6 +109,10 @@ static struct {
     uint32_t sc_t, sc_id;                         /* eighths since PLAY, the step drawn */
     uint8_t prost, prost_id;                      /* the PROST! picture shown (breaks), its frame */
     uint8_t glass, spk_shown, bone_shown, hmode_shown;
+    uint8_t hm_pend, hm_cand;                     /* v0.5: EDIT clicked while playing: the mode picked (taken 1.5 s on) */
+    uint32_t hm_t;
+    uint8_t hidden_shown, intro_shown;            /* the hidden chords shown (0, 3 low F, 4 low F#); the intro picked */
+    uint32_t vil_t;                               /* the idle village's last frame (v0.5) */
     int8_t dial;                          /* the chord knob's place as turned (polka.req_pos once it rests) */
     uint32_t dial_t;
     uint8_t anchored;                     /* polka.anchored seen */
@@ -203,7 +209,7 @@ static uint32_t pui_follow(uint32_t v, int32_t from, int32_t to)
 static void pui_apply_vol(void)
 {
     uint32_t i;
-    song.master_q12 = master_of_pot(pui.gvol);
+    song.master_q12 = master_of_pot(PUI_MASTER(pui.gvol));
     for (i = 0; i < NPART; i++)
         if (polka.vol[i] != pui_pct(pui.ivol[i]))
             polka_set_vol(i, pui_pct(pui.ivol[i]));
@@ -401,6 +407,57 @@ static void pui_level_msg(uint32_t k)
     pui_msg(b);
 }
 
+/* v0.5: the hidden chords: while the lowest F is held, ii and vi (minor: III, VI) join the chord knob's places, to
+ * the right and to the left of the I; while the lowest F# is held, II7 and VI7 (minor: II7, VII7). Let go: hidden
+ * again (one still sounding stays, the screen marks its place); a turn from there goes to the next place showing */
+static int32_t pui_hidden(void)
+{
+    if (!song.playing)
+        return 0;
+    return fm1_in.notes & PS_KEY_FS ? 4 : fm1_in.notes & PS_KEY_F ? 3 : 0;
+}
+/* a place on the knob's way, left to right: low IV, low V7, (vi), I, (ii), high IV, high V7 */
+static int32_t pui_place_x(int32_t p) { return p > 2 ? 1 : p < -2 ? -1 : 2 * p; }
+static int32_t pui_dial_step(int32_t dial, int32_t d)
+{
+    static const int8_t NORM[5] = {-2, -1, 0, 1, 2};
+    int32_t h = pui_hidden(), dir = d > 0 ? 1 : -1, n = d > 0 ? d : -d, k;
+    while (n--) {
+        int32_t x = pui_place_x(dial), best = dial, bx = dir * 100;
+        for (k = 0; k < 7; k++) {
+            int32_t p = k < 5 ? NORM[k] : h ? (k == 5 ? h : -h) : 99, px;
+            if (p == 99)
+                continue;
+            px = pui_place_x(p);
+            if ((px - x) * dir > 0 && (px - bx) * dir < 0) {
+                bx = px;
+                best = p;
+            }
+        }
+        dial = best;
+    }
+    return dial;
+}
+
+/* v0.5: the intro keys (before PLAY): the black keys OP6 PIT GLO MONO POLY pick intro 1 .. 5 for the next PLAY (it
+ * glows softly); another takes over, the same one again lets it go (back to the intros in turn) */
+static void pui_intro_keys(void)
+{
+    static const uint8_t K[PK_NINTRO] = {13, 15, 17, 20, 22};
+    static const char *const N[PK_NINTRO] = {"INTRO: THE VAMP", "INTRO: STOP HITS", "INTRO: SQUEEZEBOX",
+                                             "INTRO: TUBA WALK", "INTRO: FANFARE"};
+    static uint32_t was;
+    uint32_t now = fm1_in.notes & PS_INTRO_KEYS, on = now & ~was, k;
+    was = now;
+    if (song.playing || !on)
+        return;
+    for (k = 0; k < PK_NINTRO; k++)
+        if (on >> K[k] & 1u) {
+            polka.intro_pick = polka.intro_pick == k + 1u ? 0u : (uint8_t)(k + 1u);
+            pui_msg(polka.intro_pick ? N[k] : "INTROS IN TURN");
+        }
+}
+
 /* the knobs and the buttons: many times a frame (main.c) */
 static void polka_input(void)
 {
@@ -428,7 +485,7 @@ static void polka_input(void)
     }
     if ((d = panel_enc(EN_ALGO)) != 0) {
         if (playing) {
-            pui.dial = (int8_t)pui_clamp(pui.dial + d, -2, 2);
+            pui.dial = (int8_t)pui_dial_step(pui.dial, d);
             pui.dial_t = fm1_ms;
         } else {                                       /* the start screen: a slot */
             uint32_t k = (uint32_t)pui_clamp((int32_t)pui.slot + d, 0, PUI_NSLOT - 1);
@@ -512,17 +569,30 @@ static void polka_input(void)
     pui.arp_down = (uint8_t)b;
     /* FX held: the singer yodels every note */
     ps.fx = (uint8_t)pui_btn(B_FX);
-    /* EDIT: the next harmony mode (it lands on the next bar line) */
+    /* EDIT: the next harmony mode. Stopped: at once (the big glass says it). Playing (v0.5): click through them (the
+     * glass blinks the one picked); 1.5 s without a press it is taken, and the band leads into it over the last two
+     * beats of a bar */
     b = pui_btn(B_EDIT);
     if (b && !pui.edit_down) {
         static const char *const HM[PK_NHMODE] = {"HOME KEY (MAJOR)", "FOLLOW THE CHORD", "NATURAL MINOR",
                                                   "MELODIC MINOR", "HARMONIC MINOR"};
-        polka.hmode = (uint8_t)((polka.hmode + 1u) % PK_NHMODE);
-        if (playing)
-            pui_say(HM[polka.hmode]);
+        if (playing) {
+            pui.hm_cand = (uint8_t)(((pui.hm_pend ? pui.hm_cand : polka.hmode) + 1u) % PK_NHMODE);
+            pui.hm_pend = 1;
+            pui.hm_t = fm1_ms;
+            pui_say(HM[pui.hm_cand]);
+        } else {
+            polka.hmode = (uint8_t)((polka.hmode + 1u) % PK_NHMODE);
+            pui.hm_pend = 0;
+        }
         pui.edit_t = fm1_ms | 1u;                      /* (the start screen: the big glass says it) */
     }
     pui.edit_down = (uint8_t)b;
+    if (pui.hm_pend && !b && (fm1_ms - pui.hm_t >= PUI_EDIT_MS || !playing)) {
+        pui.hm_pend = 0;
+        polka.hmode = pui.hm_cand;
+    }
+    pui_intro_keys();
     /* LFO: the claps on / off; held: "Hey!" */
     b = pui_btn(B_LFO);
     if (b && !pui.lfo_down) {
@@ -629,51 +699,197 @@ static void polka_input(void)
 }
 
 /* --------------------------------------------------------- the start screen --- */
-/* rows y0 .. y1 - 1 of the picture (its pixels), at 2x, through the canvas (60 picture rows at a time) */
+/* v0.5, the idle village: while nothing plays the couple strolls to and fro, the cow wanders (the meter on its side),
+ * smoke puffs from the chimney and now and then a cloud drifts by behind the mountains. Picture pixels; a tick every
+ * 100 ms (pui_vil_tick) */
+#define PUI_VIL_MS 100u
+#define PUI_COW_MIN 40                    /* the cow's body between these (its head and tail stay on the screen) */
+#define PUI_COW_MAX 80
+#define PUI_PPL_MIN 1                     /* the couple (the signature's corner stays free) */
+#define PUI_PPL_MAX 68
+#define PUI_PPL_Y 94
+#define PUI_CLOUD_Y 16
+#define PUI_CLOUD_W 18
+#define PUI_UP_Y0 14u                     /* the bands redrawn: the sky's (the cloud, the smoke), the meadow's */
+#define PUI_UP_Y1 42u
+#define PUI_GR_Y0 74u
+static struct {
+    int16_t cow_x, ppl_x, cloud_x;        /* the cow's body, the couple's left, the cloud's left (-99: none) */
+    int8_t cow_dir, ppl_dir;              /* +1 to the right, -1 to the left */
+    uint8_t cow_fr, ppl_fr;               /* the walking frames */
+    uint16_t cow_wait, ppl_wait, cloud_wait;   /* ticks standing still; until the next cloud */
+    uint8_t tick, smoke;                  /* ticks counted; the smoke's step */
+    uint8_t up_dirty, gr_dirty;           /* the bands to redraw */
+    uint32_t rnd;
+} pui_vil = {POLKA_ART_COW_X, 58, -99, -1, 1, 0, 0, 30, 20, 60, 0, 0, 0, 0, 0x2545F491u};
+
+static uint32_t pui_vil_rand(uint32_t n)
+{
+    pui_vil.rnd = pui_vil.rnd * 1664525u + 1013904223u;
+    return (pui_vil.rnd >> 16) % n;
+}
+static void pui_vil_tick(void)
+{
+    uint32_t t = ++pui_vil.tick;
+    int moo = pui.moo_t != 0;
+    if (!(t & 1u)) {                                   /* the smoke: a step every 200 ms */
+        pui_vil.smoke++;
+        pui_vil.up_dirty = 1;
+    }
+    if (pui_vil.cloud_x > -99) {                       /* the cloud: a pixel every 400 ms, ~55 s across */
+        if (!(t & 3u)) {
+            pui_vil.cloud_x++;
+            pui_vil.up_dirty = 1;
+            if (pui_vil.cloud_x >= (int32_t)POLKA_ART_W) {
+                pui_vil.cloud_x = -99;
+                pui_vil.cloud_wait = (uint16_t)(300u + pui_vil_rand(600u));   /* the next in 30 .. 90 s */
+            }
+        }
+    } else if (!pui_vil.cloud_wait || !--pui_vil.cloud_wait)
+        pui_vil.cloud_x = -PUI_CLOUD_W;
+    if (moo || pui_vil.cow_wait) {                     /* the cow: grazing (or saying MUH!), or a step every 300 ms */
+        if (!moo)
+            pui_vil.cow_wait--;
+    } else if (t % 3u == 0u) {
+        int32_t x = pui_vil.cow_x + pui_vil.cow_dir;
+        if (x < PUI_COW_MIN || x > PUI_COW_MAX || !pui_vil_rand(70u)) {
+            pui_vil.cow_dir = (int8_t)-pui_vil.cow_dir;   /* (the fence, or a whim: it turns round) */
+            x = pui_vil.cow_x;
+        }
+        pui_vil.cow_x = (int16_t)x;
+        pui_vil.cow_fr ^= 1u;
+        if (!pui_vil_rand(25u)) {
+            pui_vil.cow_wait = (uint16_t)(30u + pui_vil_rand(90u));
+            pui_vil.cow_fr = 0;
+        }
+        pui_vil.gr_dirty = 1;
+    }
+    if (pui_vil.ppl_wait)                              /* the couple: a chat, or a step every 200 ms */
+        pui_vil.ppl_wait--;
+    else if (!(t & 1u)) {
+        int32_t x = pui_vil.ppl_x + pui_vil.ppl_dir;
+        if (x < PUI_PPL_MIN || x > PUI_PPL_MAX) {
+            pui_vil.ppl_dir = (int8_t)-pui_vil.ppl_dir;
+            x = pui_vil.ppl_x;
+            pui_vil.ppl_wait = (uint16_t)(10u + pui_vil_rand(30u));
+        }
+        pui_vil.ppl_x = (int16_t)x;
+        pui_vil.ppl_fr ^= 1u;
+        if (!pui_vil_rand(60u)) {
+            pui_vil.ppl_wait = (uint16_t)(20u + pui_vil_rand(60u));
+            pui_vil.ppl_fr = 0;
+            if (pui_vil_rand(2u))
+                pui_vil.ppl_dir = (int8_t)-pui_vil.ppl_dir;
+        }
+        pui_vil.gr_dirty = 1;
+    }
+}
+
+/* the cow's body's left on the picture (its sprite mirrored when it walks left) */
+static int32_t pui_vil_body(void) { return pui_vil.cow_x; }
+/* the meter on the cow's side (v0.5: 4 x 6 digits, a little bigger than v0.3's 3 x 5), on picture row y, into the
+ * row's colour indices */
+static void pui_vil_meter(uint8_t *row, int32_t y)
+{
+    static const uint8_t D[5][6] = {                  /* 3 4 6 8 /: rows top to bottom, bit 3 the left column */
+        {0xF, 0x1, 0x7, 0x1, 0x1, 0xF}, {0x9, 0x9, 0xF, 0x1, 0x1, 0x1}, {0xF, 0x8, 0xF, 0x9, 0x9, 0xF},
+        {0xF, 0x9, 0xF, 0x9, 0x9, 0xF}, {0x1, 0x1, 0x2, 0x2, 0x4, 0x4},
+    };
+    const char *m = POLKA_METER_NAME[polka.meter % PK_NMETER];
+    int32_t r = y - (POLKA_ART_COW_Y + 3), k, x0 = pui_vil_body() + 6 + (pui_vil.cow_dir < 0), c;
+    if (r < 0 || r >= 6)
+        return;
+    for (k = 0; k < 3; k++) {
+        uint32_t g = m[k] == '3' ? 0u : m[k] == '4' ? 1u : m[k] == '6' ? 2u : m[k] == '8' ? 3u : 4u;
+        int32_t w = g == 4u ? 3 : 4, xs = x0 + (k == 0 ? 0 : k == 1 ? 5 : 9);
+        for (c = 0; c < w; c++)
+            if ((D[g][r] >> (w - 1 - c)) & 1u && xs + c >= 0 && xs + c < (int32_t)POLKA_ART_W)
+                row[xs + c] = (uint8_t)POLKA_ART_I_BLACK;
+    }
+}
+/* a sprite's row r onto the row's colour indices from x0 (dir < 0: mirrored) */
+static void pui_vil_sprite(uint8_t *row, const uint8_t *spr, int32_t w, int32_t r, int32_t x0, int32_t dir)
+{
+    int32_t c;
+    for (c = 0; c < w; c++) {
+        uint8_t v = spr[r * w + (dir < 0 ? w - 1 - c : c)];
+        if (v != 255u && x0 + c >= 0 && x0 + c < (int32_t)POLKA_ART_W)
+            row[x0 + c] = v;
+    }
+}
+/* picture row y as the village has it now: the cloud (only over the sky and the sun), the smoke, the cow, the couple */
+static void pui_vil_row(uint8_t *row, int32_t y)
+{
+    static const uint32_t CLOUD[5] = {0x00F000u, 0x03FC78u, 0x0FFFFEu, 0x3FFFFFu, 0x0FFFF8u};   /* 18 wide, bit 17 left */
+    int32_t x, k, r;
+    if (pui_vil.cloud_x > -99 && y >= PUI_CLOUD_Y && y < PUI_CLOUD_Y + 5)
+        for (x = 0; x < PUI_CLOUD_W; x++) {
+            int32_t px = pui_vil.cloud_x + x;
+            if (px >= 0 && px < (int32_t)POLKA_ART_W && (CLOUD[y - PUI_CLOUD_Y] >> (PUI_CLOUD_W - 1 - x)) & 1u &&
+                (POLKA_ART_SKYMASK >> row[px]) & 1u)
+                row[px] = (uint8_t)(y - PUI_CLOUD_Y < 3 ? POLKA_ART_I_SNOW : POLKA_ART_I_SMOKE);
+        }
+    for (k = 0; k < 4; k++) {                          /* four puffs rising, drifting right, thinning out */
+        int32_t a = (int32_t)((pui_vil.smoke + (uint32_t)k * 9u) % 36u), py = POLKA_ART_SMOKE_Y + 1 - a / 2;
+        int32_t px = POLKA_ART_SMOKE_X + a / 5, sz = a < 12 ? 3 : a < 26 ? 2 : 1;
+        if (y >= py && y < py + (sz > 1 ? 2 : 1) && !(a > 30 && (a & 1)))
+            for (x = px; x < px + sz && x < (int32_t)POLKA_ART_W; x++)
+                row[x] = (uint8_t)POLKA_ART_I_SMOKE;
+    }
+    r = y - (POLKA_ART_COW_Y - POLKA_ART_COW_OY);
+    if (r >= 0 && r < POLKA_ART_COW_SH) {
+        int32_t sx = pui_vil.cow_dir < 0 ? pui_vil_body() - (POLKA_ART_COW_SW - POLKA_ART_COW_OX - 26)
+                                         : pui_vil_body() - POLKA_ART_COW_OX;
+        pui_vil_sprite(row, POLKA_ART_COW[pui_vil.cow_fr & 1u], POLKA_ART_COW_SW, r, sx, pui_vil.cow_dir);
+        pui_vil_meter(row, y);
+    }
+    r = y - PUI_PPL_Y;
+    if (r >= 0 && r < POLKA_ART_PPL_SH)
+        pui_vil_sprite(row, POLKA_ART_PPL[pui_vil.ppl_fr & 1u], POLKA_ART_PPL_SW, r, pui_vil.ppl_x, pui_vil.ppl_dir);
+}
+
+/* rows y0 .. y1 - 1 of the picture with the village on it (v0.5), at 2x, through the canvas (60 picture rows at a
+ * time); the signature in its corner of grass */
 static void pui_art(uint32_t y0, uint32_t y1)
 {
-    uint32_t i = 0, x = 0, y = 0, n;
+    uint8_t row[POLKA_ART_W];
+    uint32_t i = 0, x = 0, y = 0, n, c0 = y0;
     while (y < y1) {
-        uint32_t b = POLKA_ART_RUNS[i++], c = swap16(POLKA_ART_PAL[b & 31u]);   /* (the canvas: the panel's byte order) */
+        uint32_t b = POLKA_ART_RUNS[i++];
         n = (b >> 5) + 1u;
         if (n == 8u)
             n = 8u + POLKA_ART_RUNS[i++];
-        while (n--) {
-            if (y >= y0 && y < y1) {
-                uint32_t r = (y - y0) % 60u, o = (2u * r) * 240u + 2u * x;
-                if (x == 0 && r == 0)
+        while (n-- && y < y1) {
+            row[x] = (uint8_t)(b & 31u);
+            if (++x < POLKA_ART_W)
+                continue;
+            x = 0;
+            if (y >= y0) {
+                uint32_t r = y - c0, k;
+                uint16_t *o;
+                if (r == 0)
                     cv_begin(240, 2u * (y1 - y < 60u ? y1 - y : 60u), 0);
-                cv_px[o] = cv_px[o + 1u] = cv_px[o + 240u] = cv_px[o + 241u] = (uint16_t)c;
-                if (x == POLKA_ART_W - 1u && (r == 59u || y + 1u == y1))
-                    cv_blit(0, 2u * (y - r));
+                pui_vil_row(row, (int32_t)y);
+                o = cv_px + 2u * r * 240u;
+                for (k = 0; k < POLKA_ART_W; k++) {
+                    uint16_t c = swap16(POLKA_ART_PAL[row[k]]);   /* (the canvas: the panel's byte order) */
+                    o[2u * k] = o[2u * k + 1u] = o[240u + 2u * k] = o[241u + 2u * k] = c;
+                }
+                if (r + 1u == cv_h / 2u || y + 1u == y1) {
+                    int32_t ty = 2 * POLKA_ART_TEXT_Y + 2 - 2 * (int32_t)c0;
+                    if (ty > -16 && ty < (int32_t)cv_h)  /* the signature, right-aligned in its corner */
+                        cv_text_on(234 - text_w(&AF_S, "Polka FM"), ty, &AF_S, "Polka FM", RGB(176, 222, 140),
+                                   POLKA_ART_GRASS);
+                    cv_blit(0, 2u * c0);
+                    c0 = y + 1u;
+                }
             }
-            if (++x == POLKA_ART_W) {
-                x = 0;
-                y++;
-            }
+            y++;
         }
     }
 }
 /* a block of picture pixels in one colour */
 static void pui_px(uint32_t x, uint32_t y, uint32_t w, uint32_t h, uint16_t c) { lcd_fill(2u * x, 2u * y, 2u * w, 2u * h, c); }
-
-/* the cow's spots: the meter, 3 x 5 digits and a slash (tools/gen_polka_art.py DIGITS) */
-static void pui_cow_meter(void)
-{
-    static const uint16_t D[5][5] = {                  /* rows top to bottom, bit 2 the left column */
-        {07, 01, 03, 01, 07}, {05, 05, 07, 01, 01}, {07, 04, 07, 05, 07}, {07, 05, 07, 05, 07}, {01, 01, 02, 04, 04},
-    };
-    const char *m = POLKA_METER_NAME[polka.meter % PK_NMETER];
-    uint32_t k, y, x;
-    pui_px(POLKA_ART_SPOT_X, POLKA_ART_SPOT_Y, 11, 5, POLKA_ART_WHITE);
-    for (k = 0; k < 3u; k++) {
-        uint32_t g = m[k] == '3' ? 0u : m[k] == '4' ? 1u : m[k] == '6' ? 2u : m[k] == '8' ? 3u : 4u;
-        for (y = 0; y < 5u; y++)
-            for (x = 0; x < 3u; x++)
-                if ((D[g][y] >> (2u - x)) & 1u)
-                    pui_px(POLKA_ART_SPOT_X + 4u * k + x, POLKA_ART_SPOT_Y + y, 1, 1, POLKA_ART_BLACK);
-    }
-}
 
 /* the chalet's windows: lit = a saved slot, the selected one twinkles (with a sill under it) */
 static void pui_windows(uint32_t tw)
@@ -690,15 +906,17 @@ static void pui_windows(uint32_t tw)
     }
 }
 
-/* the cow's bubble after the meter changed */
+/* the cow's bubble after the meter changed (v0.5: over its head, wherever it is; it stands still meanwhile) */
 static void pui_bubble(void)
 {
+    int right = pui_vil.cow_dir > 0;
+    int32_t x = right ? 2 * (pui_vil_body() + POLKA_ART_BUBBLE_X - POLKA_ART_COW_X) - 12 : 2 * (pui_vil_body() - 16);
     cv_begin(52, 26, POLKA_ART_SKY1);
     cv_rrect(0, 0, 52, 22, 8, POLKA_ART_WHITE, POLKA_ART_SKY1);
-    cv_rect(34, 21, 6, 2, POLKA_ART_WHITE);
-    cv_rect(38, 23, 3, 2, POLKA_ART_WHITE);
+    cv_rect(right ? 34 : 12, 21, 6, 2, POLKA_ART_WHITE);
+    cv_rect(right ? 38 : 11, 23, 3, 2, POLKA_ART_WHITE);
     cv_text(ink_in(&AF_S, "MUH!", 52), 4, &AF_S, "MUH!", POLKA_ART_BLACK);
-    cv_blit(2u * POLKA_ART_BUBBLE_X - 12u, 2u * POLKA_ART_BUBBLE_Y - 12u);
+    cv_blit((uint32_t)(x < 0 ? 0 : x > 188 ? 188 : x), 2u * POLKA_ART_BUBBLE_Y - 12u);
 }
 
 /* the start screen: the picture (dirty), then what changed on it */
@@ -722,12 +940,24 @@ static void pui_draw_start(void)
     }
     if (all) {
         pui_art(0, POLKA_ART_H);
-        draw_text_line(2u * POLKA_ART_TEXT_X, 2u * POLKA_ART_TEXT_Y + 2u, 240u - 2u * POLKA_ART_TEXT_X - 6u, &AF_S,
-                       "Polka FM", RGB(176, 222, 140), POLKA_ART_GRASS, 2);
         pui.mode = 1;
+        pui.vil_t = fm1_ms;
+        pui_vil.up_dirty = pui_vil.gr_dirty = 0;
     } else if (pui.s_moo && !moo) {                    /* the bubble gone: the picture under it again */
         pui_art(POLKA_ART_BUBBLE_Y - 6u, POLKA_ART_BUBBLE_Y + 8u);
         all = 1;
+    } else {                                           /* v0.5: the village lives */
+        while (fm1_ms - pui.vil_t >= PUI_VIL_MS) {
+            pui.vil_t += PUI_VIL_MS;
+            pui_vil_tick();
+        }
+        if (pui.s_meter != polka.meter)
+            pui_vil.gr_dirty = 1;
+        if (pui_vil.up_dirty)
+            pui_art(PUI_UP_Y0, PUI_UP_Y1);
+        if (pui_vil.gr_dirty)
+            pui_art(PUI_GR_Y0, POLKA_ART_H);
+        pui_vil.up_dirty = pui_vil.gr_dirty = 0;
     }
     if (all || pui.s_slots != slots || pui.s_slot != pui.slot || pui.s_twinkle != tw) {
         pui.s_slots = (uint8_t)slots;
@@ -735,10 +965,7 @@ static void pui_draw_start(void)
         pui.s_twinkle = (uint8_t)tw;
         pui_windows(tw);
     }
-    if (all || pui.s_meter != polka.meter) {
-        pui.s_meter = polka.meter;
-        pui_cow_meter();
-    }
+    pui.s_meter = polka.meter;                         /* (the meter is on the cow: the village draws it) */
     if (moo && (all || !pui.s_moo))
         pui_bubble();
     pui.s_moo = (uint8_t)moo;
@@ -788,7 +1015,10 @@ static const uint16_t PUI_DARK[NPART] = {RGB(205, 160, 0), RGB(205, 30, 30), RGB
 static uint16_t pui_light(uint32_t ins) { return ins == PK_ACC && polka.bone ? PUI_BONE_LIGHT : PUI_LIGHT[ins]; }
 static uint16_t pui_dark(uint32_t ins) { return ins == PK_ACC && polka.bone ? PUI_BONE_DARK : PUI_DARK[ins]; }
 /* the harmony mode shown (EDIT's, at once) */
-static int32_t pui_hmode(void) { return polka.hmode % PK_NHMODE; }
+/* the harmony mode the screen names keys and chords in: the one sounding (v0.5: it lands after a lead-in) */
+static int32_t pui_hmode(void) { return (song.playing ? polka.mode : polka.hmode) % PK_NHMODE; }
+/* .. the one EDIT's glass shows: asked for, or being picked */
+static int32_t pui_glass_mode(void) { return (pui.hm_pend ? pui.hm_cand : polka.hmode) % PK_NHMODE; }
 
 static int32_t pui_vol(void) { return (int32_t)(pui.gvol * 100u / 1023u); }
 
@@ -1002,23 +1232,46 @@ static void pui_draw_state(void)
     draw_text_line(0, 128, 240, &AF_S, b, st ? T_THEME : T_MID, T_BG, 1);
 }
 
-/* the chord knob's five places: the one sounding filled, the one turned to (not landed yet) framed */
+/* the chord knob's five places: the one sounding filled, the one turned to (not landed yet) framed. v0.5: while the
+ * low F or F# is held, seven: the hidden pair next to the I (pui_hidden); let go while one of them sounds (or is
+ * coming), a thin line marks its place between the I and its neighbour, a little note above it (F#: II7, VI7) or
+ * below it (F: ii, vi) */
 static void pui_draw_chords(void)
 {
     static const char *const CAP[5] = {"LOW", "LOW", "ROOT", "HIGH", "HIGH"};
-    int32_t k, now = song.playing ? polka.pos : pui.dial;
+    static const char *const XCAP[2][4] = {{"ii", "vi", "II7", "VI7"}, {"III", "VI", "II7", "VII7"}};
+    int32_t k, now = song.playing ? polka.pos : pui.dial, h = pui_hidden(), n = h ? 7 : 5, mk;
+    int32_t order[7];
     char name[8];
-    for (k = -2; k <= 2; k++) {
-        uint32_t x = 4u + (uint32_t)(k + 2) * 47u, on = k == now, next = k == pui.dial && !on;
-        uint32_t y = k ? PUI_CHORD_SIDE_Y : PUI_CHORD_Y;
-        uint16_t bg = on ? T_SEL : T_BG, fg = on ? T_INK : next ? T_THEME : T_DIM;
-        lcd_fill(x, PUI_CHORD_SIDE_Y, 44, PUI_CHORD_Y + PUI_CHORD_H - PUI_CHORD_SIDE_Y, T_BG);
-        lcd_fill(x, y, 44, PUI_CHORD_H, next ? T_THEME : bg);
+    for (k = 0; k < n; k++)
+        order[k] = h ? (k < 2 ? k - 2 : k == 2 ? -h : k == 3 ? 0 : k == 4 ? h : k - 4) : k - 2;
+    lcd_fill(0, PUI_CHORD_SIDE_Y - 3u, 240, PUI_CHORD_Y + PUI_CHORD_H - PUI_CHORD_SIDE_Y + 6u, T_BG);
+    for (k = 0; k < n; k++) {
+        int32_t p = order[k];
+        uint32_t w = h ? 32u : 44u, x = h ? 2u + (uint32_t)k * 34u : 4u + (uint32_t)k * 47u, on = p == now;
+        uint32_t next = p == pui.dial && !on, y = p ? PUI_CHORD_SIDE_Y : PUI_CHORD_Y;
+        uint16_t bg = on ? T_SEL : T_BG, fg = on ? T_INK : next ? T_THEME : p > 2 || p < -2 ? T_MID : T_DIM;
+        lcd_fill(x, y, w, PUI_CHORD_H, next ? T_THEME : bg);
         if (next)
-            lcd_fill(x + 2u, y + 2u, 40, PUI_CHORD_H - 4u, bg);
-        polka_chord_name(name, polka.key, PK_POS_FN[k + 2], pui_hmode());
-        draw_text_line(x + 2u, y + 4u, 40, &AF_M, name, fg, bg, 1);
-        draw_text_line(x + 2u, y + 23u, 40, &AF_S, CAP[k + 2], fg, bg, 1);
+            lcd_fill(x + 2u, y + 2u, w - 4u, PUI_CHORD_H - 4u, bg);
+        polka_chord_name(name, polka.key, pk_pos_fn(p), pui_hmode());
+        draw_text_line(x + 2u, y + 4u, w - 4u, &AF_M, name, fg, bg, 1);
+        draw_text_line(x + 2u, y + 23u, w - 4u, &AF_S,
+                       p > 2 || p < -2 ? XCAP[pk_minor(pui_hmode())][(p < 0) + 2 * (p == 4 || p == -4)] : CAP[p + 2],
+                       fg, bg, 1);
+    }
+    mk = h ? 0 : now > 2 || now < -2 ? now : pui.dial > 2 || pui.dial < -2 ? pui.dial : 0;
+    if (mk) {                                          /* the marker of a hidden chord, the knob's keys let go */
+        uint32_t x = mk > 0 ? 4u + 3u * 47u - 3u : 4u + 2u * 47u - 3u, sharp = mk == 4 || mk == -4;
+        uint16_t c = mk == now ? T_TEXT : T_THEME;
+        uint32_t y0 = PUI_CHORD_SIDE_Y - 3u, y1 = PUI_CHORD_Y + PUI_CHORD_H + 2u;
+        lcd_fill(x, sharp ? y0 + 13u : y0, 2, y1 - y0 - 13u, c);
+        {                                              /* the little note (a head and a stem) */
+            uint32_t ny = sharp ? y0 : y1 - 11u;
+            lcd_fill(x - 2u, ny + 7u, 4, 4, c);
+            lcd_fill(x + 1u, ny, 1, 8, c);
+            lcd_fill(x + 2u, ny, 2, 2, c);
+        }
     }
 }
 
@@ -1048,7 +1301,7 @@ static void pui_draw_key(void)
 static void pui_glass(int32_t ox, int32_t oy, int32_t z, uint16_t bg)
 {
     static const uint16_t G = RGB(196, 222, 240), BEER = RGB(250, 188, 40), FOAM = RGB(255, 255, 250);
-    int32_t m = pui_hmode();
+    int32_t m = pui_glass_mode();
 #define GR(x, y, w, h, c) cv_rect(ox + (x) * z, oy + (y) * z, (w) * z, (h) * z, c)
     if (m == HM_MEL) {                                 /* on its side: the bottom to the left, the handle on top */
         pui_ring(ox + 18 * z, oy + 12 * z, 6 * z, 2 * z, G);
@@ -1072,10 +1325,11 @@ static void pui_glass(int32_t ox, int32_t oy, int32_t z, uint16_t bg)
     }
 #undef GR
 }
-static void pui_draw_glass(void)
+static void pui_draw_glass(int blink)
 {
     cv_begin(40, 36, T_BG);
-    pui_glass(0, 0, 1, T_BG);
+    if (!blink)                                        /* (EDIT's pick blinks until it is taken) */
+        pui_glass(0, 0, 1, T_BG);
     cv_blit(PUI_GLASS_X, PUI_BOT_Y);
 }
 
@@ -1086,7 +1340,7 @@ static int pui_draw_big(int all)
     static const char *const HM[PK_NHMODE] = {"HOME KEY (MAJOR)", "FOLLOW THE CHORD", "NATURAL MINOR",
                                               "MELODIC MINOR", "HARMONIC MINOR"};
     static const uint16_t PANEL = RGB(40, 30, 22), EDGE = RGB(250, 188, 40);
-    int32_t m = pui_hmode();
+    int32_t m = pui_glass_mode();
     if (ui.uboot || !(pui.edit_down || (pui.edit_t && fm1_ms - pui.edit_t < PUI_BIG_MS)))
         return 0;
     if (all || pui.big_shown != (uint8_t)(m + 1)) {
@@ -1261,19 +1515,26 @@ static void pui_draw_play(void)
         pui.uboot = ui.uboot;
         pui_draw_state();
     }
-    if (pui.dirty || pui.pos != polka.pos || pui.dial_shown != pui.dial || pui.key != polka.key || pui.hmode_shown != hm) {
+    if (pui.dirty || pui.pos != polka.pos || pui.dial_shown != pui.dial || pui.key != polka.key || pui.hmode_shown != hm ||
+        pui.hidden_shown != (uint8_t)pui_hidden()) {
         pui.pos = polka.pos;
         pui.dial_shown = pui.dial;
+        pui.hidden_shown = (uint8_t)pui_hidden();
         pui_draw_chords();
     }
     if (pui.dirty || pui.key != polka.key || pui.next_key != nk || pui.hmode_shown != hm) {
         pui.next_key = (int8_t)nk;
         pui_draw_key();
     }
-    if (pui.dirty || pui.hmode_shown != hm) {
-        pui.hmode_shown = (uint8_t)hm;
-        pui_draw_glass();
+    {
+        uint32_t g = pui.hm_pend ? 8u | pui.hm_cand | ((fm1_ms / 250u) & 1u) << 4 : (uint32_t)pui_glass_mode();
+        if (pui.dirty || pui.glass != g) {
+            pui.glass = (uint8_t)g;
+            pui_draw_glass((g >> 4) & 1u);
+        }
     }
+    if (pui.dirty || pui.hmode_shown != hm)
+        pui.hmode_shown = (uint8_t)hm;
     if (pui.dirty || pui.rev != polka.rev) {
         pui.rev = polka.rev;
         pui_draw_mountain();
@@ -1365,6 +1626,10 @@ static void polka_leds(void)
                     n -= 12;
                 led_put(nl, 14u + (uint32_t)(n - 53), 1);
             }
+        led_put(nd, 14u, 1);                           /* v0.5: the low F and F# (the hidden chords) glow softly, */
+        led_put(nd, 15u, 1);
+        led_put(nl, 14u, (fm1_in.notes & PS_KEY_F) != 0u);   /* lit while held */
+        led_put(nl, 15u, (fm1_in.notes & PS_KEY_FS) != 0u);
     } else {
         int full = pui_slots.s[pui.slot].used && pui.save_down && !pui.save_long;
         led_put(nd, panel.btn[B_PLAY], 1);
@@ -1375,7 +1640,11 @@ static void polka_leds(void)
         led_put(nd, panel.btn[B_HOME], 1);
         led_put(nl, panel.btn[B_HOME], pui.home_down);
         for (k = 0; k < PS_KEYS; k++)                  /* the singer's keys */
-            led_put(nl, 14u + k, (fm1_in.notes >> k) & 1u);
+            led_put(nl, 14u + k, (fm1_in.notes & ps_key_mask()) >> k & 1u);
+        if (polka.intro_pick) {                        /* v0.5: the intro picked for PLAY glows softly */
+            static const uint8_t K[PK_NINTRO] = {13, 15, 17, 20, 22};
+            led_put(nd, 14u + K[(polka.intro_pick - 1u) % PK_NINTRO], 1);
+        }
         led_put(nb, panel.btn[B_SAVE], full);
         led_put(nl, panel.btn[B_SAVE], pui.save_down && pui.save_long);
         led_put(nl, panel.btn[B_OCTDN], (pui.oct_down & 1u) != 0u);

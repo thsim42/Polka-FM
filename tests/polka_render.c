@@ -24,8 +24,8 @@ static uint32_t voices_now(void)
 int main(int argc, char **argv)
 {
     /* one token per bar of the song: c the root chord, a b d e the chord knob's other places (low IV, low V, high IV,
-     * high V), asked for at the bar line (prepared on the last two beats); upper case: asked for just before the last
-     * beat; '-' no change; '>' '<' OCT+ / OCT- (a break up to the IV / down to the V), '}' '{' the same held (a break,
+     * high V), asked for at the bar line (prepared on the last two beats); f g h i the hidden ones (v0.5: low F held:
+     * ii, vi; low F#: II7, VI7; in minor III, VI, II7, VII7); upper case: asked for just before the last beat; '-' no change; '>' '<' OCT+ / OCT- (a break up to the IV / down to the V), '}' '{' the same held (a break,
      * no key change), 'S' SEL (the chord sounding becomes the key), each with the bar's token after it;
      * @tuba,horn,acc,clar levels 0..5 (knob 3: 0..6, 4..6 the trombone); H1 .. H5 the harmony mode; O the outro;
      * v0.4's beer tent: '*' the claps on / off, '!' a "Hey!" (LFO held), Knn the singer holds key nn (00 .. 26, F3
@@ -109,6 +109,10 @@ int main(int argc, char **argv)
                 sp++;
             } else if (*sp >= 'a' && *sp <= 'e') {
                 polka.req_pos = (int8_t)(*sp - 'c');
+                sp++;
+            } else if (*sp >= 'f' && *sp <= 'i') {          /* v0.5: the hidden chords: f ii, g vi, h II7, i VI7 */
+                static const int8_t X[4] = {3, -3, 4, -4};
+                polka.req_pos = X[*sp - 'f'];
                 sp++;
             } else if (*sp >= 'A' && *sp <= 'E') {
                 late = *sp - 'C';

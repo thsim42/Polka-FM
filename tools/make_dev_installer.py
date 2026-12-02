@@ -67,29 +67,47 @@ setInterval(() => {   /* the cow walks with the progress bar; under it, what is 
   $("cowsay").textContent = $("status").textContent;
   $("cowsay").classList.toggle("fertig", lastKey === "done");
   $("cowsay").classList.toggle("wait", writing && lastKey !== "done");
-}, 200);
+}, 100);
 """
-# the progress (v0.31): the cow follows the real work: the check (to 8 %), the writing by how far into the image the
-# FM-1 has read (to 92 %), then the restart creeping slowly (to 99 %); 100 % and "Fertig" only once the FM-1 has
-# restarted and reported its identity again (fm1ota.js install / resume)
+# the progress (v0.31; v0.5 a smoother cow): the check (to 8 %), then the FM-1 reading the image takes the cow only to
+# 45 % (it is quick); after that, while the FM-1 writes its flash and restarts (silent, ~35 s), the cow walks on at a
+# steady pace by the clock, easing off as it nears 97 % instead of stalling; when the FM-1 has restarted and reported
+# its identity again (fm1ota.js install / resume) it trots the rest of the way to 100 % in about a second, then "Fertig"
 POLKA_STEP = """let pct = 0;
     const show = (v) => { pct = Math.max(pct, Math.min(100, v)); $("bar").value = pct; };
-    let creep = null;
+    let walk = null, trot = null;
+    const WALK_S = 35;                                  /* the usual flash write + restart */
+    const walkOn = () => {                              /* the steady walk after the reading: 45 % -> 97 %, easing off */
+      if (walk) return;
+      const t0 = Date.now(), p0 = Math.max(pct, 45);
+      walk = setInterval(() => {
+        if (!writing) { clearInterval(walk); walk = null; return; }
+        const x = (Date.now() - t0) / 1000 / WALK_S;    /* 1 at the usual time; on past it, slower and slower */
+        show(p0 + (97 - p0) * (x < 0.8 ? x : 0.8 + 0.2 * (1 - Math.exp(-(x - 0.8) * 2))));
+      }, 250);
+    };
     const step = (k, a, addr) => {
       log(`${k} ${a ?? ""}`);
-      if (creep && k !== "reboot") { clearInterval(creep); creep = null; }
       if (k === "start") { sayK("start"); show(1); }
       if (k === "verify") { sayK("verify"); show(1 + 7 * Math.min(1, a / 74)); }
       if (k === "loader") { sayK("loader"); show(8); }
       if (k === "write") {
         sayK("write");
-        show(8 + 84 * Math.min(1, addr !== undefined ? (addr + 512) / image.length : (a * 512) / image.length));
+        const f = Math.min(1, addr !== undefined ? (addr + 512) / image.length : (a * 512) / image.length);
+        show(8 + 37 * f);
+        if (f >= 1) walkOn();
       }
-      if (k === "reboot") {
-        sayK("reboot"); show(92);
-        if (!creep) creep = setInterval(() => { if (!writing) { clearInterval(creep); creep = null; } else show(Math.min(99, pct + 0.15)); }, 1000);
+      if (k === "reboot") { sayK("reboot"); show(45); walkOn(); }
+      if (k === "done") {
+        if (walk) { clearInterval(walk); walk = null; }
+        if (trot) return;
+        const t0 = Date.now(), p0 = pct;
+        trot = setInterval(() => {                      /* the last bit at a trot, ~1 s */
+          const x = Math.min(1, (Date.now() - t0) / 1000);
+          show(p0 + (100 - p0) * x);
+          if (x >= 1) { clearInterval(trot); trot = null; sayK("done"); }
+        }, 50);
       }
-      if (k === "done") { show(100); sayK("done"); }
     };"""
 
 REBRAND = [
