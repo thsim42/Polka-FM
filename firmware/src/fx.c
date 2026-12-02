@@ -117,6 +117,7 @@ static void track_dist(track_t *t, int32_t *b, uint32_t n)
  * ~150 ms release, threshold where tanh is still nearly linear, so chords
  * get quieter instead of crushed. */
 #define LIM_T 18000
+#define LIM_T_SPK 24000                 /* (SPEAKER MODE: 2.5 dB more into the soft clip, which rounds it off) */
 static int32_t lim_env = LIM_T;
 /* MENU > USB LEVEL FIXED (for #42: record over USB with the speaker turned down): the mix goes to master_out at the
  * full MASTER level, USB audio takes that (audio.c uac_tap), and only then does MASTER scale what the DAC gets
@@ -135,6 +136,11 @@ static __attribute__((noinline)) void usb_fixed_dac(int32_t *out, uint32_t n)   
 static volatile uint8_t fx_lowcut;     /* settings: 1 LOWCUT 12 dB/oct ~110 Hz, 2 BASS+ (the small speaker):
                                         * 12 dB/oct ~220 Hz plus the harmonics of the bass (spk_bass) */
 static int32_t lc_l1, lc_l2, lc_r1, lc_r2, dc_l, dc_r, dce_l, dce_r;
+/* Polka-FM's SPEAKER MODE (polka_ui.c; 0 off, as always): for the built-in speaker, a lift of the middle (~250 Hz ..
+ * 1 kHz: where the speaker can play the tuba's and the baritone's harmonics) and +4.5 dB into the limiter (a gentle
+ * compression: louder, the peaks held). The FM-1 cannot tell headphones from the speaker, so it is a switch */
+static volatile uint8_t fx_spk;
+static int32_t spk_lp_l, spk_lp_r, spk_hp_l, spk_hp_r, spk_e[2];
 
 /* DC blocker (~2 Hz), always on: a leaky integrator of the input (Q6 state) subtracted from it.
  * The >> 12 step keeps its remainder (error feedback, 0..4095) and adds it to the next one, so no
@@ -186,9 +192,20 @@ static inline int32_t spk_bass(int32_t m)
 
 static inline void master_out(int32_t *l, int32_t *r)
 {
-    int32_t al, ar, a;
+    int32_t al, ar, a, lt;
     *l = dc_block(*l, &dc_l, &dce_l);
     *r = dc_block(*r, &dc_r, &dce_r);
+    if (fx_spk) {                     /* the middle: a one-pole low-pass ~1 kHz minus its one-pole low-pass ~240 Hz */
+        int32_t bl, br;
+        spk_lp_l += (*l - spk_lp_l) >> 3;
+        spk_lp_r += (*r - spk_lp_r) >> 3;
+        bl = lowcut1(spk_lp_l, &spk_hp_l, &spk_e[0], 5);
+        br = lowcut1(spk_lp_r, &spk_hp_r, &spk_e[1], 5);
+        *l += (bl >> 1) + (bl >> 2);                     /* + 0.75 x the band (~ +5 dB at its middle) */
+        *r += (br >> 1) + (br >> 2);
+        *l += (*l >> 1) + (*l >> 3) + (*l >> 4);         /* x 1.69: +4.5 dB (no overflow: no multiply) */
+        *r += (*r >> 1) + (*r >> 3) + (*r >> 4);
+    }
     if (fx_lowcut) {                  /* two one-pole high-passes, error feedback as dc_block (the */
         uint32_t sh = fx_lowcut == 2u ? 5u : 6u;    /* rounded step stopped at |x - lc| < 32: an offset) */
         int32_t b = fx_lowcut == 2u ? spk_bass((*l + *r) >> 1) : 0;
@@ -200,12 +217,13 @@ static inline void master_out(int32_t *l, int32_t *r)
     al = *l < 0 ? -*l : *l;
     ar = *r < 0 ? -*r : *r;
     a = al > ar ? al : ar;
+    lt = fx_spk ? LIM_T_SPK : LIM_T;
     if (a > lim_env)
         lim_env += (a - lim_env) >> 2;
-    else if (lim_env > LIM_T)
-        lim_env -= ((lim_env - LIM_T) >> 12) + 1;
-    if (lim_env > LIM_T) {
-        int32_t g = (int32_t)(((uint32_t)LIM_T << 15) / (uint32_t)lim_env);   /* < 32768 */
+    else if (lim_env > lt)
+        lim_env -= ((lim_env - lt) >> 12) + 1;
+    if (lim_env > lt) {
+        int32_t g = (int32_t)(((uint32_t)lt << 15) / (uint32_t)lim_env);   /* < 32768 */
         *l = ((*l >> 4) * g) >> 11;                      /* >> 4 first: |l| may be far above Q15 */
         *r = ((*r >> 4) * g) >> 11;
     }

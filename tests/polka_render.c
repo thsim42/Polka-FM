@@ -2,9 +2,12 @@
  * Polka-FM: the band on the host (src/polka.c through hostsim.c, the firmware's own sources), to a WAV, with checks.
  *   cc -O2 -w $HALI -Ibuild/gen -Ifirmware/src -o build/host/polka_render tests/polka_render.c -lm
  *   build/host/polka_render OUT.wav [SCRIPT]
- *   build/host/polka_render OUT.wav SCRIPT METER REVERB     (METER 0 4/4, 1 3/4, 2 6/8; REVERB 0..10)
+ *   build/host/polka_render OUT.wav SCRIPT METER REVERB [SPEAKER]   (METER 0 4/4, 1 3/4, 2 6/8; REVERB 0..10;
+ *                                                                    SPEAKER 1: SPEAKER MODE)
  * SCRIPT (default the demo): one token per bar of the song (see main). Checks: no clipping, at most 8 voices, the
- * transport stops on its own after the outro, no voice left, every break lands in its new key. */
+ * transport stops on its own after the outro, no voice left, every break lands in its new key; in the song the
+ * melodies (clarinet, and accordion and baritone at levels 4 and 5) hold only chord tones and play only the chord's
+ * scale (but in a lead-in's chromatic run). */
 #define main hostsim_main
 #include "hostsim.c"
 #undef main
@@ -31,6 +34,7 @@ int main(int argc, char **argv)
     const char *sp = script;
     uint32_t i, f, frames = 0, vmax = 0, clips = 0, bars = 0, stopped_at = 0, max_frames = 200u * FS;
     int32_t peak = 0, late = -3;
+    static uint32_t held_bad, scale_bad;
     FILE *w;
     if (argc < 2 || !(w = fopen(argv[1], "wb"))) {
         fprintf(stderr, "usage: polka_render OUT.wav [SCRIPT]\n");
@@ -45,6 +49,13 @@ int main(int argc, char **argv)
     polka.meter = (uint8_t)meter;
     if (argc > 4)
         polka_set_rev((uint32_t)atoi(argv[4]));
+    if (argc > 5 && atoi(argv[5])) {                     /* SPEAKER MODE (polka_ui.c pui_speaker) */
+        polka.spk = 1;
+        fx_spk = 1;
+        fx_lowcut = 2;
+        for (i = 0; i < NPART; i++)
+            polka_set_vol(i, PK_VOL_DEF);
+    }
     polka_set_bpm(124);
     polka_start();
     wav_hdr(w, 0);
@@ -99,6 +110,40 @@ int main(int argc, char **argv)
         }
         (void)last_sec;
         mix_block(o, CTL);
+        if (song.playing) {                              /* the melodies: held notes chord tones, the chord's scale */
+            static uint32_t last_pos = 0xFFFFFFFFu, held[3], start_ct[3], start_ok[3], sec[3];
+            uint32_t pos = (uint32_t)polka.sec << 16 | (uint32_t)polka.bar << 4 | polka.s, k, need = polka.meter == M_68 ? 4u : 3u;
+            if (pos != last_pos) {
+                last_pos = pos;
+                for (i = 0; i < 3u; i++) {
+                    const step_t *st = &trk[i].step[trk[i].seq_idx];
+                    if (st->time == ST_TIE) {
+                        held[i]++;
+                        continue;
+                    }
+                    if (held[i] >= need && sec[i] == PK_SONG && !start_ct[i]) {
+                        held_bad++;
+                        if (getenv("NOTES"))
+                            printf("held non-chord tone, part %u\n", i);
+                    }
+                    held[i] = 0;
+                    if (st->time != ST_NOTE || (i && polka.level[i] < 4u))
+                        continue;
+                    held[i] = 1;
+                    sec[i] = polka.sec;
+                    start_ct[i] = start_ok[i] = 1;
+                    for (k = 0; k < st->n; k++) {
+                        start_ct[i] &= (uint32_t)pk_is_ct_pitch(&polka.cur, st->note[k]);
+                        start_ok[i] &= (uint32_t)pk_in_key(&polka.cur, st->note[k]);
+                    }
+                    if (polka.sec == PK_SONG && pk_in_trans(polka.s) < 0 && !start_ok[i]) {
+                        scale_bad++;
+                        if (getenv("NOTES"))
+                            printf("out of the chord's scale, part %u\n", i);
+                    }
+                }
+            }
+        }
         if (getenv("NOTES") && song.playing) {          /* each step as it plays: bar.step chord, then the four parts */
             static uint32_t last_pos = 0xFFFFFFFFu;
             uint32_t pos = (uint32_t)polka.sec << 16 | (uint32_t)polka.bar << 4 | polka.s;
@@ -143,8 +188,8 @@ int main(int argc, char **argv)
     wav_hdr(w, frames);
     fclose(w);
     printf("polka %s: %.1f s, %u song bars, %u breaks (landed %s), key %s, peak %d, clips %u, voices at most %u, "
-           "stopped %s, voices left %u\n", POLKA_METER_NAME[meter], frames / (double)FS, bars, breaks,
+           "stopped %s, voices left %u, held non-chord tones %u, out of scale %u\n", POLKA_METER_NAME[meter], frames / (double)FS, bars, breaks,
            landed_ok ? "ok" : "WRONG", polka_key_name(polka.key), peak, clips, vmax, stopped_at ? "yes" : "NO",
-           voices_now());
-    return clips || vmax > NVOICE || !stopped_at || voices_now() || peak < 1000 || !landed_ok;
+           voices_now(), held_bad, scale_bad);
+    return clips || vmax > NVOICE || !stopped_at || voices_now() || peak < 1000 || !landed_ok || held_bad || scale_bad;
 }

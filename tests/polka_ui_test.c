@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-only
  * Polka-FM's controls, screen and LEDs on the host: web/emu/felucca_web.c (the whole firmware, src/felucca.c's
- * order) built natively, played with the panel's gestures. Checks what v0.3 promises; optionally writes the
+ * order) built natively, played with the panel's gestures. Checks what v0.3 and v0.31 promise; optionally writes the
  * session's sound (a demo) and screenshots.
  *   cc -O2 -ffp-contract=off -w -Ibuild/gen -Ifirmware/src -Ifirmware/hal -Ifirmware/bsp/chip -Ifirmware/bsp/boards/fm1 \
  *      -o build/host/polka_ui_test tests/polka_ui_test.c -lm
@@ -96,7 +96,8 @@ int main(int argc, char **argv)
     check(!song.playing && pui.mode == 1u, "power-on: the start screen");
     check((web_dim_buttons() >> B_PLAY & 1u) && (web_dim_buttons() >> B_OCTUP & 1u) && (web_dim_buttons() >> B_SAVE & 1u),
           "start screen: PLAY, OCT+ and SAVE glow");
-    check(web_dim_level() == 1u, "the glow is the darker one");
+    check(web_dim_level() == 0u, "the glow is the brighter one (v0.31)");
+    check(polka.rev == 3u, "the reverb starts at 3");
 
     /* the meter: OCT+ twice -> 6/8, OCT- -> 3/4 */
     press(B_OCTUP, 80);
@@ -137,6 +138,63 @@ int main(int argc, char **argv)
     pui_slots_load();
     check(pui_slots.s[1].used && pui_slots.s[3].used && !pui_slots.s[0].used, "slots kept in flash");
 
+    /* v0.3's slots file: loaded, the reverb rescaled (its 5, v0.21's hall, is the new 3) */
+    {
+        pui_slots_v1_t v1;
+        memset(&v1, 0, sizeof v1);
+        v1.magic = PUI_SLOTS_MAGIC_V1;
+        v1.s[0] = pui_slots.s[1];
+        v1.s[0].rev = 5;
+        v1.s[2] = pui_slots.s[3];
+        v1.s[2].rev = 10;
+        st_save(OBJ_PROJECT0, &v1, sizeof v1);
+        pui_slots_load();
+        check(pui_slots.magic == PUI_SLOTS_MAGIC && pui_slots.s[0].used && pui_slots.s[0].rev == 3u &&
+              pui_slots.s[2].rev == 10u && !pui_slots.s[1].used && !pui_slots.spk, "v0.3's slots: loaded, reverb 5 -> 3");
+        memset(pui_slots.s, 0, sizeof pui_slots.s);
+        pui_slots.s[1] = v1.s[0];
+        pui_slots.s[3] = v1.s[2];
+        pui_slots.s[3].rev = 3;
+        pui_slots_store();
+    }
+
+    /* FX: SPEAKER MODE, kept after power-off */
+    press(B_FX, 80);
+    check(polka.spk && fx_spk && fx_lowcut == 2u && trk[PK_HORN].p[P_LEVEL] == 127 && trk[PK_CLAR].p[P_LEVEL] == 92,
+          "FX: speaker mode on (brass up, the others down, BASS+)");
+    check(web_lit_buttons() >> B_FX & 1u, "FX lit in speaker mode");
+    memset(&pui_slots, 0, sizeof pui_slots);
+    pui_slots_load();
+    check(pui_slots.spk == 1u && pui_slots.s[1].used, "speaker mode kept in flash");
+    press(B_FX, 80);
+    check(!polka.spk && !fx_spk && fx_lowcut == settings.lowcut % 3u && trk[PK_HORN].p[P_LEVEL] == 121 && trk[PK_CLAR].p[P_LEVEL] == 100,
+          "FX again: speaker mode off");
+
+    /* HOME held 3 s: the defaults, slots kept; HOME + SAVE: the slots emptied too */
+    polka_set_bpm(133);
+    polka_set_rev(9);
+    polka_set_level(PK_TUBA, 5);
+    web_buttons(1u << B_HOME);
+    run(1500);
+    check(polka.bpm == 133, "HOME held 1.5 s: nothing yet");
+    run(1700);
+    web_buttons(0);
+    run(40);
+    check(polka.bpm == 120 && polka.rev == 3u && polka.meter == M_44 && polka.key == 0 &&
+          polka.level[PK_TUBA] == POLKA_LEVEL_DEF[PK_TUBA] && pui_slots.s[1].used && pui.moo_t,
+          "HOME held 3 s: defaults, slots kept, MUH!");
+    shot("03b-start-reset");
+    web_buttons(1u << B_HOME | 1u << B_SAVE);
+    run(3200);
+    web_buttons(0);
+    run(40);
+    check(!pui_slots.s[1].used && !pui_slots.s[3].used, "HOME + SAVE held 3 s: the slots emptied");
+    memset(&pui_slots, 0, sizeof pui_slots);
+    pui_slots_load();
+    check(!pui_slots.s[1].used && pui_slots.magic == PUI_SLOTS_MAGIC, ".. in flash too");
+    run(1600);
+    press(B_OCTUP, 80);                                 /* (3/4 again for what follows) */
+
     /* a 4/4 song with breaks */
     press(B_OCTUP, 80);
     press(B_OCTUP, 80);                                 /* 3/4 -> 6/8 -> 4/4 */
@@ -171,11 +229,11 @@ int main(int argc, char **argv)
     check(pui.target == 2u, "GLO twice: the baritone");
     web_master(700);
     run(300);
-    check(polka.vol[PK_HORN] < PK_VOL_DEF && pui.gvol == 820u * 0u + pui.gvol, "MASTER moves the baritone's volume");
-    turn(EN_PRESET, 3);                                 /* reverb 8 */
+    check(polka.vol[PK_HORN] < PK_VOL_DEF, "MASTER moves the baritone's volume");
+    turn(EN_PRESET, 5);                                 /* reverb 8 */
     shot("05-playing-volume-reverb");
     check(polka.rev == 8u, "PRESETS: reverb 8");
-    turn(EN_PRESET, -3);
+    turn(EN_PRESET, -5);
     run(4500);
     check(pui.target == 0u, "4 s later MASTER is the band's again");
     press(B_OCTUP, 80);                                 /* the trio break */
@@ -184,9 +242,10 @@ int main(int argc, char **argv)
     next_bar();
     check(polka.sec == PK_BREAK, "the break starts at the bar line");
     bars(1);
+    check(polka.sec == PK_BREAK && polka.bar == 1u && polka.cur.key == 5 && polka.cur.fn == FN_V, "break bar 2: the new key's V7");
     shot("07-break");
-    bars(3);
-    check(polka.sec == PK_SONG && polka.key == 5 && polka.pos == 0 && pui.dial == 0, "the break lands in E-flat, on I");
+    bars(1);
+    check(polka.sec == PK_SONG && polka.key == 5 && polka.pos == 0 && pui.dial == 0, "the 2-bar break lands in E-flat, on I");
     bars(4);
     turn(EN_ALGO, -1);                                  /* low V7 (B-flat 7) */
     bars(2);
@@ -202,7 +261,8 @@ int main(int argc, char **argv)
     press(B_OCTDN, 80);                                 /* the big break home */
     next_bar();
     check(polka.sec == PK_BREAK && polka.rit, "OCT-: the big break, slowing down");
-    bars(3);
+    bars(1);
+    run(500);
     check(polka.bpm == 124 && song.g[G_BPM] < 124, "slower at its end, the tempo set kept");
     bars(1);
     check(polka.key == 0 && song.g[G_BPM] == 124, "home in B-flat, a tempo");

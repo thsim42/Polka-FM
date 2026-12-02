@@ -1,4 +1,4 @@
-# Polka-FM controls (v0.3)
+# Polka-FM controls (v0.31)
 
 Polka-FM turns the FM-1 into a four-piece polka band: **tuba, baritone horn, accordion and clarinet**.
 No menus, no pages. Turn it on, pick a meter, press PLAY.
@@ -14,7 +14,9 @@ Lederhosen and Dirndl under a purple sunset. The settings are kept from song to 
 | **ALGORITHM** | A save slot, 1 to 5: the chalet's five windows. Lit = saved, the selected one twinkles. A saved slot loads as you select it. At power-on slot 1 loads if it is saved. |
 | **SAVE** | Saves meter, tempo, levels, volumes, reverb and key into the selected slot. A full slot needs SAVE **held** (1 s). Kept after power-off. |
 | **PLAY** | The 4-bar intro, then the band (and the playing screen) |
-| Knobs, MASTER, GLO | As below; the sky shows what they set |
+| **HOME** held 3 s | Everything back to the start: tempo 120, levels, volumes, reverb 3, 4/4, B♭. The cow says "MUH!". The save slots are kept. |
+| **HOME + SAVE** held 3 s | The same, and all five save slots are emptied too |
+| Knobs, MASTER, GLO, FX | As below; the sky shows what they set |
 
 ## Playing
 
@@ -31,10 +33,11 @@ Lederhosen and Dirndl under a purple sunset. The settings are kept from song to 
 | **MASTER** (top left) | Volume of the whole band, or of the instrument GLO picked |
 | **GLO** | Picks what MASTER sets: ALL → tuba → baritone → accordion → clarinet → ALL. Held, or 4 s without touching MASTER: back to ALL. A thin line under the instrument's notes shows its volume. |
 | **SELECT** (top right) | Tempo, 100 to 140 BPM (starts at 120). In 6/8 the band plays a third faster, so a dotted quarter at 124 is 110. |
-| **PRESETS** (bottom left) | Reverb, 0 to 10: 0 dry, 1–3 booth to room, 4–6 hall (5 is v0.21's sound), 7–10 with echo, 10 "over the top of the mountain". The mountain in the lower left grows with it. |
+| **PRESETS** (bottom left) | Reverb, 0 to 10: 0 dry, 1 a room, 2–6 a hall growing to a big hall (3, the start, is about v0.21's sound), 7–10 the big hall with echo, 10 "over the top of the mountain". The mountain in the lower left grows with it. |
+| **FX** | **Speaker mode** on/off, for the FM-1's built-in speaker: the tuba and baritone louder against the others, the middle of the sound lifted, the bass heard through its harmonics (the speaker EQ's BASS+) and a gentle compression. Turn it off for headphones. FX lights while it is on; it is kept after power-off. (The FM-1 cannot tell when headphones are plugged in, so it is a switch.) |
 | **ALGORITHM** (bottom right) | The chord, five places: **low IV, low V7, I (root), high IV, high V7**. Turning right also moves the tuba and baritone higher and the accordion lower. |
-| **OCT+** | A 4-bar **break** from the next bar line, going **up to the IV** (B♭ → E♭: the trio) |
-| **OCT−** | A bigger 4-bar break going **down to the V** (E♭ → B♭: back home), slowing down a little |
+| **OCT+** | A 2-bar **break** from the next bar line, going **up to the IV** (B♭ → E♭: the trio) |
+| **OCT−** | A bigger 2-bar break going **down to the V** (E♭ → B♭: back home), slowing down a little |
 | **OCT+ / OCT−** held 0.6 s | The same break without a key change |
 | **SEL** (next to FX) | A quiet key change: the chord sounding becomes the new key, from the next bar line. It breathes while that is possible (the chord knob off the root). |
 | **KNOB 1–4** | One musician each: off, then complexity 1 to 5 |
@@ -49,11 +52,10 @@ follow it. Any of the twelve keys can come up this way.
 
 - **Intro** (4 bars, softer at first): tuba and baritone oom-pah on I and V7, the accordion joins and swells on the
   I, then everyone on the V7 with the clarinet's pickup run into bar 1.
-- **Break** (4 bars): a unison stop hit and a tuba walk; the clarinet's call (or the accordion's, or the baritone's,
-  whoever is playing); the band's answer, three hits on the pivot chord (the new key's I); then the new key's V7,
-  held, with the tuba walking up and a pickup, landing on the new I. The bigger break (OCT−) holds its first chord,
-  plays the call over a soft accordion chord and slows down by up to 16 % in its last two bars, back to tempo on
-  the landing.
+- **Break** (2 bars): bar 1 is a unison stop hit, then a quick fill by the clarinet (or the accordion, or the
+  baritone, whoever is playing) while the tuba walks on; bar 2 is the new key's V7, held, with the tuba walking up
+  and a pickup, landing on the new I. The bigger break (OCT−) holds its first chord, plays the fill in eighths and
+  slows down by up to 16 % over its two bars, back to tempo on the landing.
 
 ## Meters
 
@@ -77,25 +79,26 @@ meters use their bar's last two beats and last beat the same way):
 
 ## The key and the tunes
 
-The tunes stay in the key (B♭ major at the start): scale notes only, chord tones on the strong beats, passing notes
-between, mostly steps and small leaps, and every 4-bar phrase comes home to the key's root. The chord knob does
-**not** change the scale (over E♭ and F7 the tunes are still in B♭); only a break or SEL moves the key. The 2nd voices
-play in thirds (a tenth for the baritone) under the tune.
+The tunes stay in the key (B♭ major at the start): chord tones on the strong beats, passing notes between, mostly
+steps and small leaps, and every 4-bar phrase comes home to the key's root. Over the IV chord the scale's 7th comes
+down a semitone (A♭ over E♭ in B♭), so the tunes follow the chord. Every long or held note is a chord tone (over the
+V7 its 7th too); other notes only pass by, short. Only a break or SEL moves the key. The 2nd voices play in thirds (a
+tenth for the baritone) under the tune, and take the nearest chord tone on a held note.
 
 ## The four musicians (complexity 1 to 5)
 
 | Level | Tuba | Baritone | Accordion | Clarinet |
 | --- | --- | --- | --- | --- |
-| 1 | root on the one | long tones | held chords, some entering off the beat | long tones |
-| 2 | root + fifth *(start)* | oom-pah *(start)* | off-beat chords *(start)* | harmony, a chord tone above the tune |
-| 3 | + lifts into each phrase | oom-pah + pickups | bass notes + syncopated chords | **solo** with runs *(start)* |
+| 1 | root on the one | long tones | held chords | long tones |
+| 2 | root + fifth *(start)* | oom-pah *(start)* | chords on the off-beats *(start)* | harmony, a chord tone above the tune |
+| 3 | + lifts into each phrase | oom-pah + pickups | bass notes + chords on the off-beats | **solo** with runs *(start)* |
 | 4 | + pickup on every beat 4 | 2nd voice (a tenth below the tune) | 2nd voice (a third below) | solo with more runs |
 | 5 | walking eighths | the tune, an octave down | the tune in thirds | hot solo (every other phrase an octave up) |
 
-The accordion keeps out of the brass's oom-pah (tuba on beats 1 and 3, baritone on 2 and 4): it plays on the
-"and"s, pushes a sixteenth early, and holds chords across the beats, more often in the bar a chord change lands on
-and at phrase ends. Each bar picks one of five rhythms a little at random (a different mix on every PLAY); level 3
-is the busiest, with the most sixteenths.
+At levels 1 to 3 the accordion is calm: level 1 holds the chord through the bar (now and then striking it again
+halfway), level 2 plays its chords on the off-beats with the baritone's "pah", level 3 adds the bass on the "oom"s.
+Each bar picks one of five rhythms a little at random (a different mix on every PLAY), with a small push now and
+then; the bar a chord change lands on, and some phrase ends, hold the chord longer.
 
 ## Screen
 
@@ -110,11 +113,26 @@ is the busiest, with the most sixteenths.
 
 ## Lights
 
-- In the dark, every button that does something glows very faintly (the start screen: PLAY, OCT−, OCT+, SAVE,
-  GLO; playing: OCT−, OCT+, SEL, GLO). The special lights shine brighter on top: SEL breathing while it can change
-  the key, an OCT lit for its break, GLO lit while an instrument has MASTER, SAVE breathing while it must be held.
+- In the dark, every button that does something glows faintly (the start screen: PLAY, OCT−, OCT+, SAVE, GLO, FX,
+  HOME; playing: OCT−, OCT+, SEL, GLO, FX). The special lights shine brighter on top: SEL breathing while it can
+  change the key, an OCT lit for its break, GLO lit while an instrument has MASTER, SAVE breathing while it must be
+  held, FX lit in speaker mode, HOME lit while held.
 - PLAY lights green while the band plays; its own light comes on when the outro is coming.
 - The keys light up with the notes of every instrument at level 4 or 5 (just for show), folded into F3 .. G5.
+
+## What changed in v0.31 (bug fixes and adjustments)
+
+- Installer: the cow walks above the Install button and follows the real progress. It reaches 100 % and says
+  "Fertig! Safe to unplug" only after the FM-1 has restarted and reported back; until then the page says not to
+  unplug, and says clearly if the FM-1 does not come back.
+- The faint button glow is brighter.
+- Speaker mode on FX (louder brass, a fuller sound on the built-in speaker).
+- HOME held 3 s resets the settings (HOME + SAVE: the slots too).
+- Clarinet and accordion: held notes and the ends of runs land on chord tones (no more held 6ths or hanging on the
+  II), and over the IV chord the tunes use its scale. Calmer accordion at levels 1 to 3.
+- Reverb: 0 dry, 1 a room, a hall growing to a big hall at 6, echo from 7; the start is 3. Slots saved with v0.3
+  keep their sound (their reverb is moved to the new scale).
+- Breaks are 2 bars: the stop hit and a fill, then the new key's V7.
 
 ## What changed in v0.3
 
