@@ -174,16 +174,19 @@ int main(int argc, char **argv)
 
     /* EDIT: the harmony modes, round; kept in a slot */
     press(B_EDIT, 80);
+    check(pui.big_shown == HM_FOLLOW + 1u, "EDIT on the start screen: the big glass (v0.41)");
     press(B_EDIT, 80);
-    check(polka.hmode == HM_NAT && pui_same(pui.msg, "NATURAL MINOR"), "EDIT twice: natural minor");
+    check(polka.hmode == HM_NAT && pui.big_shown == HM_NAT + 1u, "EDIT twice: natural minor, the big glass shows it");
+    shot("02b-start-edit-big-glass");
+    run(2100);
+    check(!pui.big_shown, ".. and gone after 2 s: the start screen again");
     turn(EN_ALGO, 4);
     press(B_SAVE, 80);
     check(pui_slots.s[4].used && pui_slots.s[4].hmode == HM_NAT, "the harmony mode saved in the slot");
     press(B_EDIT, 80);
     press(B_EDIT, 80);
     press(B_EDIT, 80);
-    press(B_EDIT, 80);
-    check(polka.hmode == HM_HOME, "EDIT: round to the home key");
+    check(polka.hmode == HM_HOME, "EDIT: round to the home key (five modes, v0.41)");
     turn(EN_ALGO, -1);
     turn(EN_ALGO, 1);
     check(polka.hmode == HM_NAT, "the slot loads its harmony mode");
@@ -212,7 +215,7 @@ int main(int argc, char **argv)
     check(ps.note == 69 && ps.vow == PS_A, ".. a higher one: aah");
     web_keys(1u << 14);
     run(100);
-    check(ps.note == 67 && ps.vow == PS_U, ".. a lower one: ooh");
+    check(ps.note == 67 && ps.vow == PS_A, ".. a lower one: aah too (v0.41)");
     web_buttons(1u << B_FX);
     run(200);
     check(ps.fx && ps.up > ps.note, "FX held: it yodels");
@@ -258,6 +261,7 @@ int main(int argc, char **argv)
     press(B_PLAY, 80);
     run(100);
     check(song.playing && polka.sec == PK_INTRO && pui.mode == 2u, "PLAY: the intro and the playing screen");
+    check(polka.intro == 0u, ".. the first intro");
     shot("04-intro");
     check((web_dim_buttons() >> B_SCL & 1u) && (web_dim_buttons() >> B_GLO & 1u) && !(web_dim_buttons() >> B_SAVE & 1u),
           "playing: SEL and GLO glow, SAVE does not");
@@ -295,9 +299,9 @@ int main(int argc, char **argv)
     press(B_EDIT, 80);                                  /* melodic minor */
     run(1700);
     shot("05-playing-volume-reverb");
-    {   /* the six glasses */
+    {   /* the five glasses */
         static const char *const N[PK_NHMODE] = {"10a-glass-home", "10b-glass-follow", "10c-glass-natural",
-                                                 "10d-glass-melodic", "10e-glass-harmonic", "10f-glass-parallel"};
+                                                 "10d-glass-melodic", "10e-glass-harmonic"};
         uint32_t m;
         for (m = 0; m < PK_NHMODE; m++) {
             polka.hmode = (uint8_t)m;
@@ -369,24 +373,47 @@ int main(int argc, char **argv)
         }
         polka_set_bpm(was);
     }
+    {   /* v0.41: the beat light by the mountain a little ahead of the band's step (the screen lags it) */
+        uint32_t t, lit = pui.beat_kind != 0u, b = polka.s >> 1, n = 0, ahead = 0;
+        int32_t t_lit = -1000, sum = 0;
+        for (t = 0; t < 3000u; t++) {
+            run(1);
+            if (pui.beat_kind && !lit)
+                t_lit = (int32_t)t;
+            lit = pui.beat_kind != 0u;
+            if ((polka.s >> 1) != b) {
+                int32_t d = (int32_t)t - t_lit;   /* the light that much before the beat (0..15: lit at the beat's frame) */
+                b = polka.s >> 1;
+                if (d < 100) {
+                    sum += d;
+                    n++;
+                    ahead += d >= 3;
+                }
+            }
+        }
+        printf("    (beat light: %u beats, on average %d ms ahead)\n", n, n ? (int)(sum / (int32_t)n) : 0);
+        check(n >= 8u && ahead == n, "the beat light comes on just before the beat (v0.41)");
+    }
     web_keys(0);
     run(500);
     /* PLEASURE MODE: HOME on and off, a scene each time */
     {
         static const char *const N[SC_N] = {"11a-plattler", "11b-spin", "11c-polka", "11d-stammtisch", "11e-under-table",
                                             "11f-cow-conga", "11g-tuba-hat", "11h-yodeler", "11i-waitress"};
-        uint32_t k, seen = 0;
+        uint32_t k, seen = 0, inorder = 1, first;
         press(B_HOME, 80);
         check(pui.pleasure && pui.mode == 3u, "HOME while playing: pleasure mode");
+        first = pui.scene;
         seen |= 1u << pui.scene;
         press(B_HOME, 80);
         check(!pui.pleasure && pui.mode == 2u && song.playing, "HOME again: business mode");
-        for (k = 0; k < 12u; k++) {
+        for (k = 1; k <= SC_N; k++) {
             press(B_HOME, 80);
             seen |= 1u << pui.scene;
+            inorder &= pui.scene == (first + k) % SC_N;
             press(B_HOME, 80);
         }
-        check(seen != 1u << pui.scene && __builtin_popcount(seen) >= 4, "a different scene each time");
+        check(inorder && seen == (1u << SC_N) - 1u, "v0.41: the scenes one after the other, all nine, round again");
         press(B_HOME, 80);
         turn(EN_SELECT, 2);
         check(polka.bpm == 126 && pui.pleasure, "pleasure mode: the knobs still work");
@@ -459,6 +486,7 @@ int main(int argc, char **argv)
     press(B_OCTDN, 80);                                 /* 4/4 -> 6/8 -> 3/4 */
     turn(EN_K4, -1);
     press(B_PLAY, 80);
+    check(polka.intro == 1u, "the second PLAY: the second intro (v0.41: they take turns)");
     while (polka.sec == PK_INTRO)
         run(10);
     bars(6);
@@ -475,6 +503,7 @@ int main(int argc, char **argv)
     press(B_OCTUP, 80);                                 /* 6/8 */
     check(polka.meter == M_68, "6/8");
     press(B_PLAY, 80);
+    check(polka.intro == 2u && polka.intro_next == 0u, "the third PLAY: the third intro, then round again");
     while (polka.sec == PK_INTRO)
         run(10);
     bars(4);

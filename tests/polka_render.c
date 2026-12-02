@@ -27,7 +27,7 @@ int main(int argc, char **argv)
      * high V), asked for at the bar line (prepared on the last two beats); upper case: asked for just before the last
      * beat; '-' no change; '>' '<' OCT+ / OCT- (a break up to the IV / down to the V), '}' '{' the same held (a break,
      * no key change), 'S' SEL (the chord sounding becomes the key), each with the bar's token after it;
-     * @tuba,horn,acc,clar levels 0..5 (knob 3: 0..6, 4..6 the trombone); H1 .. H6 the harmony mode; O the outro;
+     * @tuba,horn,acc,clar levels 0..5 (knob 3: 0..6, 4..6 the trombone); H1 .. H5 the harmony mode; O the outro;
      * v0.4's beer tent: '*' the claps on / off, '!' a "Hey!" (LFO held), Knn the singer holds key nn (00 .. 26, F3
      * up; K-- lets go), 'Y' FX (every note yodels) on / off */
     const char *script = argc > 2 && argv[2][0] ? argv[2]
@@ -60,6 +60,8 @@ int main(int argc, char **argv)
             polka_set_vol(i, PK_VOL_DEF);
     }
     polka_set_bpm(124);
+    if (argc > 6)                                        /* the intro (0 .. 2; v0.41: they take turns on PLAY) */
+        polka.intro_next = (uint8_t)(atoi(argv[6]) % PK_NINTRO);
     polka_start();
     wav_hdr(w, 0);
     for (f = 0; f < max_frames; f += CTL) {
@@ -83,7 +85,7 @@ int main(int argc, char **argv)
                 } else if (*sp == 'K') {                    /* the singer: one key held */
                     fm1_in.notes = sp[1] == '-' ? 0u : 1u << ((sp[1] - '0') * 10 + (sp[2] - '0'));
                     sp += 3;
-                } else if (*sp == 'H' && sp[1] >= '1' && sp[1] <= '6') {   /* H1 .. H6: the harmony mode (EDIT) */
+                } else if (*sp == 'H' && sp[1] >= '1' && sp[1] <= '5') {   /* H1 .. H5: the harmony mode (EDIT) */
                     polka.hmode = (uint8_t)(sp[1] - '1');
                     sp += 2;
                 } else if (*sp == '@') {

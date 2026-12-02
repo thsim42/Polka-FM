@@ -7,10 +7,10 @@
  *
  * The singer: one voice (the band's parts share the other 7 of the 8: polka_band sets voice_budget). The keys play it
  * (F3 .. G5 as the keys are), the last key pressed sounds; a key let go with others held goes back to the highest
- * of them, legato. "Aah" when the note is higher than the one before, "ooh" when lower, a repeated note keeps its
- * vowel. Held 0.5 s a vibrato fades in; held 1.5 s it yodels: a flip up to the chord tone above (a third or a
- * fourth) and back, 10 flips a second at any tempo (v0.41), the upper note in falsetto (softer source, more breath,
- * "ii"). FX held: every note yodels at once. While it sings the clarinet and the trombone play a little softer
+ * of them, legato. "Aah" on every note (v0.41), a little louder the higher it is and when it rises, softer low and
+ * falling. Held 0.5 s a vibrato fades in; held 1.5 s it yodels: a hard flip up to the octave and back, 10 flips a
+ * second at any tempo, "aah" below and "ee"/"eh" on top, bright and pressed like a yell (v0.41). FX held: every
+ * note yodels at once. While it sings the clarinet and the trombone play a little softer
  * (polka.duck). */
 
 #define PS_KEYS 27u
@@ -20,6 +20,9 @@
 #define PS_MS(x) ((uint32_t)(x) * (FS / 1000u))
 #define PS_YODEL PS_MS(100)               /* the yodel: a flip every 100 ms, 10 a second, at any tempo (v0.41) */
 enum { PS_A = 0, PS_E = 32, PS_I = 64, PS_O = 96, PS_U = 127 };   /* the formant engine's vowels (VOWL) */
+#define PS_YODEL_HI 48                    /* the yodel's top vowel: between "ee" and "eh" */
+#define PS_DIR 4                          /* a note reached rising +2 dB, falling -2 dB (0.5 dB steps); the height
+                                           * +-4 dB over the keys (0.3 dB a semitone from the middle, F#4) */
 
 static track_t ps_trk;                    /* the formant engine's parameters for each call (only p[] is read) */
 static struct {
@@ -37,6 +40,7 @@ static struct {
     int32_t up;                           /* the yodel's upper note (MIDI), 0 none */
     uint8_t flip;                         /* the yodel is up */
     volatile uint8_t fx;                  /* FX held: every note yodels (polka_ui.c) */
+    int32_t gain, gain_to;                /* the singer's level, Q12: a little louder high and rising, softer low and falling */
     voice_t v;
     /* the claps */
     volatile uint8_t clap_req;
@@ -55,7 +59,7 @@ static struct {
     fres_t nr;                            /* the consonants' noise colour */
     int32_t n1, n2, nlp;
     uint32_t nz;                          /* noise */
-} ps = {.note = -1, .last = -1, .nz = 0x13579BDFu};
+} ps = {.note = -1, .last = -1, .gain = 4096, .gain_to = 4096, .nz = 0x13579BDFu};
 
 static int32_t ps_noise(void)
 {
@@ -137,8 +141,11 @@ static void ps_keys(void)
     ps.keys = cur;
     if (n < 0)
         return;
-    if (ps.last >= 0 && n != ps.last)                  /* aah up, ooh down; the same note keeps its vowel */
-        ps_vowel(n > ps.last ? PS_A : PS_U, 40);
+    if (ps.last >= 0 && n != ps.last)                  /* louder high and rising, softer low and falling (v0.41) */
+        ps.gain_to = LEVEL_Q12[112 + (n - 66) * 3 / 5 + (n > ps.last ? PS_DIR : -PS_DIR)];
+    else if (ps.last < 0)                              /* (a repeated note keeps its level) */
+        ps.gain_to = LEVEL_Q12[112 + (n - 66) * 3 / 5];
+    ps_vowel(PS_A, 40);                                /* "aah" on every key (v0.41) */
     if (ps.amp == 0) {                                 /* from silence: no glide */
         ps_fresh(&ps.v);
         ps.p = ps.target = n << 8;
@@ -169,26 +176,16 @@ static void ps_sing(int32_t *buf, uint32_t n)
     yodel = ps.note >= 0 && (ps.fx || ps.held >= PS_MS(1500));
     if (yodel) {
         int32_t up = (int32_t)((ps.held / PS_YODEL) & 1u);   /* (a fixed rate, whatever the tempo: v0.41) */
-        if (!ps.up) {                                  /* the chord tone a third or a fourth above */
-            pk_hx_t h = polka.cur;
-            int32_t i;
-            ps.up = ps.note + 5;
-            for (i = 3; i <= 5; i++)
-                if (pk_is_ct_pitch(&h, ps.note + i)) {
-                    ps.up = ps.note + i;
-                    break;
-                }
-        }
-        if ((uint32_t)up != ps.flip) {
+        if (!ps.up)
+            ps.up = ps.note + 12;                      /* the octave (v0.41) */
+        if ((uint32_t)up != ps.flip || ps.vow != (up ? PS_YODEL_HI : PS_A)) {
             ps.flip = (uint8_t)up;
-            ps_vowel(up ? PS_I : PS_O, 70);
+            ps_vowel(up ? PS_YODEL_HI : PS_A, 8);      /* "aah" low, "ee"/"eh" high: a hard switch (TALK 8: ~4 ms) */
         }
-        ps.target = (up ? ps.up : ps.note) << 8;
-        ps.glide = 7 << 8;                             /* (a quick break between the registers, ~25 ms) */
-        if (up) {
-            buzz = 34;                                 /* falsetto: a softer, rounder source, more breath */
-            breath = 34;
-        }
+        ps.target = ps.p = (up ? ps.up : ps.note) << 8;   /* no glide: straight to the note */
+        ps.glide = 0;
+        buzz = up ? 70 : 120;                          /* bright and pressed: a yell; the top a little rounder */
+        breath = up ? 10 : 4;
     } else if (ps.note >= 0 && ps.held >= PS_MS(500)) {
         int32_t d = (int32_t)((ps.held - PS_MS(500)) / (PS_MS(600) / 90u));   /* the vibrato fades in, to 0.35 */
         d = d > 90 ? 90 : d;                           /* semitone (1/256) */
@@ -372,6 +369,9 @@ static void polka_extra(int32_t *l, int32_t *r, int32_t *rev, uint32_t n)
     for (i = 0; i < n; i++)
         sing[i] = shout[i] = cl[i] = cr[i] = 0;
     ps_sing(sing, n);
+    ps.gain += (ps.gain_to - ps.gain) / 4;             /* (a few ms to the new level) */
+    for (i = 0; i < n; i++)
+        sing[i] = (int32_t)(((int64_t)sing[i] * ps.gain) >> 12);
     ps_hey(shout, n);
     ps_prost(shout, n);
     ps_claps(cl, cr, n);
