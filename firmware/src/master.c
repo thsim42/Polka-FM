@@ -5,6 +5,9 @@
  * the keys, live from the audio ISR at once, sounded loud under the splash with the knob turned down).
  * master_knob: the pot x16, smoothed per UI frame (master_poll) */
 static int32_t master_knob = 512 * 16;
+#if POLKA_FM
+static void polka_pot(uint32_t k10);                    /* (polka_ui.c: MASTER is the band's or one instrument's volume) */
+#endif
 static void master_poll(void)
 {
 #ifdef KT_ROWKEYS
@@ -14,7 +17,11 @@ static void master_poll(void)
 #endif
     if (a >= 0) {
         master_knob += (a * 16 - master_knob) / 8;
+#if POLKA_FM
+        polka_pot((uint32_t)(master_knob / 16));
+#else
         song.master_q12 = master_of_pot((uint32_t)(master_knob / 16));
+#endif
     }
 }
 /* power-on (main.c), before audio_init: the knob as it stands, no glide */

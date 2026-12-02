@@ -278,6 +278,17 @@ EOF
         "$OUT/usb_desc_test"
 done
 
+# Polka-FM: the band (three meters, the breaks, SEL, the reverb's ends) and the controls / screen / LEDs (the
+# whole firmware through web/emu/felucca_web.c: the start screen, the slots in flash, the breaks, MASTER per instrument)
+cc -O2 -w $HALI -Ibuild/gen -o "$OUT/polka_render" tests/polka_render.c -lm
+for m in 0 1 2; do
+    run "Polka-FM band, meter $m" "$OUT/polka_render" "$OUT/polka_$m.wav" "" $m
+done
+run "Polka-FM band, reverb 0" "$OUT/polka_render" "$OUT/polka_r0.wav" "cc-b -cbc dSc-c O" 0 0
+run "Polka-FM band, reverb 10" "$OUT/polka_render" "$OUT/polka_r10.wav" "cc-b >c-b- cdcb <c-b O" 2 10
+cc -O2 -ffp-contract=off -w -Ibuild/gen $HALI -o "$OUT/polka_ui_test" tests/polka_ui_test.c -lm
+run "Polka-FM controls, screen, LEDs, slots" "$OUT/polka_ui_test"
+
 [ -f build/felucca.fwsc ] || { echo "run ./build.sh first"; exit 1; }
 
 $CC -DOWN_PKG=1 -o "$OUT/ota_test" tests/ota_test.c
