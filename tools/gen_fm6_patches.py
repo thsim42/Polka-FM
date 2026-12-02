@@ -121,6 +121,48 @@ PATCHES = [
 ]
 
 
+# Polka-FM: the band's four instruments (src/polka.c polka_voice loads them; not SLOT values, so the factory slots and
+# every stored SLOT stay as they are). Concert pitch; MONO except the accordion.
+POLKA = [
+    # the clarinet: 1:2 FM gives the odd harmonics of a closed pipe; a breathy attack, a delayed vibrato
+    ("CLARINET", voice("CLARINET", 5, [
+        op(r=(74, 40, 30, 72), l=(99, 96, 92, 0), ol=99, kvs=1),
+        op(r=(70, 45, 30, 70), l=(99, 88, 82, 0), ol=73, fc=2, kvs=3),
+        op(r=(70, 40, 30, 72), l=(99, 95, 90, 0), ol=62, fc=3, det=8),
+        op(ol=0),
+        op(ol=0),
+        op(ol=0)],
+        fb=0, lfs=36, lfd=70, lpmd=4, lfw=4, lpms=2)),
+    # the accordion: two bright reeds, the second 1 % sharp (the musette's beating), and a softer octave reed
+    ("ACCORDION", voice("ACCORDION", 5, [
+        op(r=(92, 45, 40, 80), l=(99, 96, 94, 0), ol=94),
+        op(r=(92, 45, 40, 80), l=(99, 92, 90, 0), ol=80, kvs=2),
+        op(r=(92, 45, 40, 80), l=(99, 96, 94, 0), ol=92, ff=1),
+        op(r=(92, 45, 40, 80), l=(99, 92, 90, 0), ol=79, kvs=2),
+        op(r=(92, 45, 40, 80), l=(99, 96, 94, 0), ol=78, fc=2),
+        op(r=(92, 45, 40, 80), l=(99, 90, 88, 0), ol=66, kvs=2)],
+        fb=4, lpms=0)),
+    # the baritone horn: a mellow brass, the modulator swelling in after the attack, a little pitch scoop
+    ("BARITONE", voice("BARITONE", 5, [
+        op(r=(64, 50, 40, 70), l=(99, 94, 90, 0), ol=99, kvs=1),
+        op(r=(52, 45, 40, 70), l=(90, 80, 76, 0), ol=72, kvs=4),
+        op(r=(62, 50, 40, 70), l=(99, 92, 88, 0), ol=82, det=9, kvs=1),
+        op(r=(50, 45, 40, 70), l=(88, 76, 72, 0), ol=64, kvs=3),
+        op(ol=0),
+        op(ol=0)],
+        fb=0, pr=(85, 60, 99, 60), pl=(47, 50, 50, 50), lfs=34, lfd=65, lpmd=3, lfw=4, lpms=2)),
+    # the tuba: round and buzzy at the start, short enough for the oom
+    ("TUBA", voice("TUBA", 5, [
+        op(r=(72, 45, 40, 72), l=(99, 92, 88, 0), ol=99, kvs=1),
+        op(r=(66, 50, 40, 72), l=(95, 76, 68, 0), ol=72, kvs=3),
+        op(r=(72, 45, 40, 72), l=(99, 92, 88, 0), ol=84, det=8),
+        op(r=(66, 55, 40, 72), l=(90, 60, 50, 0), ol=54, fc=2, kvs=2),
+        op(ol=0),
+        op(ol=0)],
+        fb=0, lpms=0)),
+]
+
+
 def c_rows(b):
     return ",\n".join("     " + ", ".join(f"{x:3d}" for x in b[i:i + 16]) for i in range(0, len(b), 16))
 
@@ -131,6 +173,9 @@ def main(path):
          "static const uint8_t FM6_INIT[128] = {", c_rows(pack(INIT)), "};",
          f"static const uint8_t FM6_FACTORY[{len(PATCHES)}][128] = {{"]
     for name, v in PATCHES:
+        L += [f"    {{/* {name} */", c_rows(pack(v)) + "},"]
+    L += ["};", f"#define FM6_NPOLKA {len(POLKA)}", f"static const uint8_t FM6_POLKA[{len(POLKA)}][128] = {{"]
+    for name, v in POLKA:
         L += [f"    {{/* {name} */", c_rows(pack(v)) + "},"]
     L += ["};"]
     Path(path).write_text("\n".join(L) + "\n")

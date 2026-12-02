@@ -31,6 +31,9 @@
 #ifndef FELUCCA_VERSION
 #define FELUCCA_VERSION "WEB"
 #endif
+#ifndef POLKA_FM
+#define POLKA_FM 1                       /* as src/felucca.c: the polka band and its controls (polka_ui.c) */
+#endif
 
 static uint8_t nor[0x100000];            /* the SPI NOR (erased: 0xFF) */
 #define SMP_USER_XIP(k) ((const uint8_t *)nor + SMP_USER_BASE + (k) * SMP_USER_SIZE)   /* eng_sample.c */
@@ -251,6 +254,9 @@ static void cdc_task(void) {}
 #define usb_retry(ms) ((void)(ms))
 #define usb_detach() ((void)0)
 #include "../../firmware/src/master.c"
+#if POLKA_FM
+#include "../../firmware/src/polka_ui.c"
+#endif
 #include "../../firmware/src/main.c"
 #undef usb_poll
 #undef usb_start
@@ -274,11 +280,16 @@ static void web_power_on(void)
     fm1_adc_init();
     panel_init();
     felucca_init();
+#if POLKA_FM
+    polka_ui_init();                      /* main.c: the band */
+#endif
     master_boot();                        /* main.c (#137): the pot's level from the first block */
     kb_boot_hold = 1;                     /* main.c (#137): the keys silent under the splash */
     audio_init();
     boot_leds();                          /* main.c: the power-on LED sweep, from the scan's start */
+#if !POLKA_FM
     autosave_boot(boot_clean);            /* main.c: the last session's music (1.2, project.c) */
+#endif
     web_boot_ms = fm1_ms + 430u;         /* main.c: 30 + 400 ms before the first frame */
     web_booted = 1;
 }
@@ -291,11 +302,16 @@ static void web_frame(void)
         song.batt_raw = song.batt_raw ? song.batt_raw + (b - song.batt_raw) / 32 : b;
     master_poll();
     felucca_dbg.ui_frames++;
+#if POLKA_FM
+    polka_ui();
+    settings_poll();
+#else
     ui_input();
     settings_poll();
     autosave_poll();
     ui_leds();
     ui_draw();
+#endif
 }
 
 /* output ring, stereo float, filled by web_ms, drained by web_render */
@@ -325,7 +341,7 @@ static void web_ms(void)
         return;
     if (web_boot_ms) {                                    /* main.c: the splash goes, the loop starts */
         web_boot_ms = 0;
-        kb_boot_hold = 0;
+        kb_boot_hold = !!POLKA_FM;
         lcd_fill(0, 0, 240, 240, T_BG);
         web_last_frame = fm1_ms - 15u;
     }
@@ -333,7 +349,11 @@ static void web_ms(void)
         web_last_frame = fm1_ms;
         web_frame();
     } else {
+#if POLKA_FM
+        polka_input();                                    /* main.c's wait loop */
+#else
         ui_input();                                       /* main.c's wait loop */
+#endif
     }
 }
 
