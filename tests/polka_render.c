@@ -59,7 +59,7 @@ int main(int argc, char **argv)
         for (i = 0; i < NPART; i++)
             polka_set_vol(i, PK_VOL_DEF);
     }
-    polka_set_bpm(124);
+    polka_set_bpm(getenv("BPM") ? atoi(getenv("BPM")) : 124);   /* (v0.5: BPM=80 .. 140 for a demo) */
     if (argc > 6)                                        /* the intro (0 .. 2; v0.41: they take turns on PLAY) */
         polka.intro_next = (uint8_t)(atoi(argv[6]) % PK_NINTRO);
     polka_start();

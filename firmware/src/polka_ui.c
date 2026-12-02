@@ -10,9 +10,12 @@
  *   HOME held 3 s            every setting back to its default (tempo, levels, volumes, reverb, meter, B-flat); the
  *                            slots are kept. HOME and SAVE held 3 s: the slots are emptied too (v0.31)
  *   PLAY                     a 4-bar intro, then the band, and the playing screen
+ *   OP6 PIT GLO MONO POLY    (black keys, v0.5) pick one of the five intros for PLAY (pui_intro_keys)
+ *   (nothing pressed)        the idle village: the couple strolls, the cow wanders, smoke, a cloud (v0.5)
  * Playing:
  *   ALGORITHM (bottom right) the chord, five places: low IV, low V7, I, high IV, high V7; taken once the knob has
- *                            rested 150 ms; it lands on the next bar line (polka.c)
+ *                            rested 150 ms; it lands on the next bar line (polka.c). v0.5: the low F held: ii and vi
+ *                            beside the I too, the low F#: II7 and VI7 (pui_hidden)
  *   OCT+ / OCT-              a 2-bar break from the next bar line: OCT+ up to the IV (the trio), OCT- to the V (home,
  *                            grander); either held 0.6 s: a break without a key change
  *   SEL (the button by FX)   a quiet key change: the chord sounding becomes the key (it breathes while it can)
@@ -21,7 +24,7 @@
  *   MASTER (top left)        the volume of the band, or of the instrument GLO picked
  *   GLO                      ALL -> tuba -> baritone -> accordion -> clarinet -> ALL; held, or 4 s without MASTER
  *                            moving: back to ALL
- *   SELECT (top right)       the tempo, 100 .. 140 BPM
+ *   SELECT (top right)       the tempo, 80 .. 140 BPM (v0.5: from 80)
  *   PRESETS (bottom left)    the reverb, 0 (dry) .. 10 (over the top of the mountain)
  *   ARP                      SPEAKER MODE on / off (v0.4: it was FX): the sound for the built-in speaker (the brass
  *                            louder, the middle lifted, a little compression; fx.c fx_spk). The FM-1 cannot tell when
