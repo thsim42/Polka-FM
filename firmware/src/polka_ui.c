@@ -7,11 +7,13 @@
  *   ALGORITHM                a save slot, 1 .. 5: the chalet's five windows (lit = saved, the selected one twinkles);
  *                            a saved slot loads as it is selected
  *   SAVE                     the settings into the selected slot; a full one needs SAVE held (1 s)
+ *   HOME held 3 s            every setting back to its default (tempo, levels, volumes, reverb, meter, B-flat); the
+ *                            slots are kept. HOME and SAVE held 3 s: the slots are emptied too (v0.31)
  *   PLAY                     a 4-bar intro, then the band, and the playing screen
  * Playing:
  *   ALGORITHM (bottom right) the chord, five places: low IV, low V7, I, high IV, high V7; taken once the knob has
  *                            rested 150 ms; it lands on the next bar line (polka.c)
- *   OCT+ / OCT-              a 4-bar break from the next bar line: OCT+ up to the IV (the trio), OCT- to the V (home,
+ *   OCT+ / OCT-              a 2-bar break from the next bar line: OCT+ up to the IV (the trio), OCT- to the V (home,
  *                            grander); either held 0.6 s: a break without a key change
  *   SEL (the button by FX)   a quiet key change: the chord sounding becomes the key (it breathes while it can)
  *   PLAY                     a 4-bar outro from the next bar line; held (0.6 s): stop at once
@@ -21,6 +23,9 @@
  *                            moving: back to ALL
  *   SELECT (top right)       the tempo, 100 .. 140 BPM
  *   PRESETS (bottom left)    the reverb, 0 (dry) .. 10 (over the top of the mountain)
+ *   FX                       SPEAKER MODE on / off (v0.31): the sound for the built-in speaker (the brass louder, the
+ *                            middle lifted, a little compression; fx.c fx_spk). The FM-1 cannot tell when headphones
+ *                            are plugged in, so it is a switch, kept after power-off
  *   KNOB 1 .. 4              tuba, baritone, accordion, clarinet: OFF, then levels 1 .. 5 (polka.c)
  *   OCT- + OCT+ held 5 s     UPDATE MODE (main.c)
  * LEDs: every button that does something glows faintly (a dark beer hall); the special ones brighter on top (SEL
@@ -38,12 +43,14 @@
 #define PUI_MSG_MS 1600u
 #define PUI_MOO_MS 1300u
 #define PUI_NSLOT 5u
-#define PUI_SLOTS_MAGIC 0x504B5331u      /* "PKS1" */
+#define PUI_HOME_MS 3000u                /* HOME held this long: the reset */
+#define PUI_SLOTS_MAGIC_V1 0x504B5331u   /* "PKS1" (v0.3) */
+#define PUI_SLOTS_MAGIC 0x504B5332u      /* "PKS2" (v0.31: SPEAKER MODE, the new reverb scale) */
 
 /* the instruments as the knobs and the screen order them, left to right */
 static const uint8_t PUI_INST[NPART] = {PK_TUBA, PK_HORN, PK_ACC, PK_CLAR};
 static const char *const PUI_INST_NAME[NPART] = {"TUBA", "BARITONE", "ACCORDION", "CLARINET"};   /* (knob order) */
-static const char *const PUI_REV_NAME[PK_REVS] = {"DRY", "BOOTH", "SMALL ROOM", "ROOM", "SMALL HALL", "HALL",
+static const char *const PUI_REV_NAME[PK_REVS] = {"DRY", "ROOM", "SMALL HALL", "HALL", "LARGER HALL", "GRAND HALL",
                                                   "BIG HALL", "HALL + ECHO", "MORE ECHO", "MOUNTAIN ECHO",
                                                   "OVER THE TOP!"};
 
@@ -58,8 +65,13 @@ typedef struct {
 } pui_slot_t;
 typedef struct {
     uint32_t magic;
+    uint8_t spk, rsv[3];                 /* SPEAKER MODE (v0.31) */
     pui_slot_t s[PUI_NSLOT];
 } pui_slots_t;
+typedef struct {                         /* (v0.3's file: loaded, then kept as v0.31's) */
+    uint32_t magic;
+    pui_slot_t s[PUI_NSLOT];
+} pui_slots_v1_t;
 static pui_slots_t pui_slots;
 
 static struct {
@@ -67,8 +79,11 @@ static struct {
     uint32_t t0;
     uint8_t oct_down, oct_both;           /* OCT- / OCT+: the ones held (bit 0 OCT-, 1 OCT+), both were down */
     uint32_t oct_t0;
-    uint8_t sel_down, glo_down, glo_long, save_down, save_long;
+    uint8_t sel_down, glo_down, glo_long, save_down, save_long, fx_down;
     uint32_t glo_t0, save_t0;
+    uint8_t home_down, home_done, home_clear;     /* HOME: held, its reset done, .. with the slots */
+    uint32_t home_t0, both_t0;                    /* HOME down since, HOME and SAVE both down since (0: not) */
+    uint32_t spk_t;                               /* SPEAKER MODE switched (the playing screen says so a moment) */
     int8_t dial;                          /* the chord knob's place as turned (polka.req_pos once it rests) */
     uint32_t dial_t;
     uint8_t anchored;                     /* polka.anchored seen */
@@ -133,6 +148,8 @@ static uint32_t pui_cat(char *b, uint32_t n, const char *s)
 }
 
 /* ----------------------------------------------------------- the volumes --- */
+/* a volume 0 .. 1023 as 0 .. 100 (rounded: a slot saved and loaded keeps it) */
+static uint32_t pui_pct(uint32_t v) { return (v * 100u + 511u) / 1023u; }
 /* v (0 .. 1023) follows the pot from `from` to `to` so that both reach the ends together: no jump when the pot and
  * the value it moves do not match (another instrument's, a slot loaded) */
 static uint32_t pui_follow(uint32_t v, int32_t from, int32_t to)
@@ -148,8 +165,8 @@ static void pui_apply_vol(void)
     uint32_t i;
     song.master_q12 = master_of_pot(pui.gvol);
     for (i = 0; i < NPART; i++)
-        if (polka.vol[i] != pui.ivol[i] * 100u / 1023u)
-            polka_set_vol(i, pui.ivol[i] * 100u / 1023u);
+        if (polka.vol[i] != pui_pct(pui.ivol[i]))
+            polka_set_vol(i, pui_pct(pui.ivol[i]));
 }
 /* master.c master_poll: the pot (0 .. 1023), each frame */
 static void polka_pot(uint32_t p)
@@ -176,7 +193,7 @@ static void polka_pot(uint32_t p)
         char b[32];
         uint32_t n = pui_cat(b, 0, pui.target ? PUI_INST_NAME[pui.target - 1u] : "VOLUME");
         n = pui_cat(b, n, " ");
-        n += pui_num(b + n, pui.target ? pui.ivol[PUI_INST[pui.target - 1u]] * 100u / 1023u : pui.gvol * 100u / 1023u);
+        n += pui_num(b + n, pui.target ? pui_pct(pui.ivol[PUI_INST[pui.target - 1u]]) : pui.gvol * 100u / 1023u);
         pui_cat(b, n, "%");
         pui_msg(b);
     }
@@ -185,9 +202,27 @@ static void polka_pot(uint32_t p)
 /* ------------------------------------------------------------- the slots --- */
 static void pui_slots_load(void)
 {
-    if (!flash_ok || st_load(OBJ_PROJECT0, &pui_slots, sizeof pui_slots) != (int)sizeof pui_slots ||
-        pui_slots.magic != PUI_SLOTS_MAGIC)
+    int n = flash_ok ? st_load(OBJ_PROJECT0, &pui_slots, sizeof pui_slots) : -1;
+    if (n == (int)sizeof(pui_slots_v1_t) && pui_slots.magic == PUI_SLOTS_MAGIC_V1) {   /* v0.3's: the reverb rescaled */
+        static const uint8_t REV[PK_REVS] = {0, 1, 1, 1, 2, 3, 4, 7, 8, 9, 10};
+        pui_slots_v1_t v1;
+        uint32_t k;
+        memcpy(&v1, &pui_slots, sizeof v1);
         memset(&pui_slots, 0, sizeof pui_slots);
+        pui_slots.magic = PUI_SLOTS_MAGIC;
+        for (k = 0; k < PUI_NSLOT; k++) {
+            pui_slots.s[k] = v1.s[k];
+            pui_slots.s[k].rev = REV[v1.s[k].rev < PK_REVS ? v1.s[k].rev : PK_REVS - 1u];
+        }
+        return;
+    }
+    if (n != (int)sizeof pui_slots || pui_slots.magic != PUI_SLOTS_MAGIC)
+        memset(&pui_slots, 0, sizeof pui_slots);
+}
+static int pui_slots_store(void)
+{
+    pui_slots.magic = PUI_SLOTS_MAGIC;
+    return flash_ok && st_save(OBJ_PROJECT0, &pui_slots, sizeof pui_slots) == 0;
 }
 static void pui_slot_apply(uint32_t k)
 {
@@ -201,7 +236,7 @@ static void pui_slot_apply(uint32_t k)
     polka.key = polka.req_key = (int8_t)pk_wrap(s->key);
     for (i = 0; i < NPART; i++) {
         polka_set_level(i, s->level[i]);
-        pui.ivol[i] = (uint16_t)(s->vol[i] > 100u ? 1023u : s->vol[i] * 1023u / 100u);
+        pui.ivol[i] = (uint16_t)(s->vol[i] > 100u ? 1023u : (s->vol[i] * 1023u + 50u) / 100u);
     }
     pui.gvol = s->gvol > 1023u ? 1023u : s->gvol;
     pui_apply_vol();
@@ -218,12 +253,10 @@ static void pui_slot_save(uint32_t k)
     s->key = polka.key;
     for (i = 0; i < NPART; i++) {
         s->level[i] = polka.level[i];
-        s->vol[i] = (uint8_t)(pui.ivol[i] * 100u / 1023u);
+        s->vol[i] = (uint8_t)(pui_pct(pui.ivol[i]));
     }
     s->gvol = pui.gvol;
-    pui_slots.magic = PUI_SLOTS_MAGIC;
-    n = pui_cat(b, 0, flash_ok && st_save(OBJ_PROJECT0, &pui_slots, sizeof pui_slots) == 0 ? "SAVED IN SLOT "
-                                                                                             : "NOT SAVED: SLOT ");
+    n = pui_cat(b, 0, pui_slots_store() ? "SAVED IN SLOT " : "NOT SAVED: SLOT ");
     b[n] = (char)('1' + k);
     b[n + 1u] = 0;
     pui_msg(b);
@@ -244,6 +277,43 @@ static void pui_slot_msg(uint32_t k)
     } else
         pui_cat(b, n, " (EMPTY)");
     pui_msg(b);
+}
+
+/* SPEAKER MODE on or off: the band's mix (polka.c PK_LVL_SPK), the master's lift and compression (fx.c fx_spk) and
+ * BASS+ (the speaker EQ's: the tuba heard through its harmonics); off: the speaker EQ as MENU set it */
+static void pui_speaker(uint32_t on)
+{
+    uint32_t i;
+    polka.spk = (uint8_t)(on != 0);
+    fx_spk = polka.spk;
+    fx_lowcut = (uint8_t)(on ? 2u : settings.lowcut % 3u);
+    for (i = 0; i < NPART; i++)
+        polka_set_vol(i, polka.vol[i]);
+}
+
+/* HOME held (the start screen): every setting its default, the band's volume where the pot is; clear: the slots
+ * emptied too. SPEAKER MODE stays (it is about where the sound comes out, not the music) */
+static void pui_reset(int clear)
+{
+    uint32_t i;
+    polka_set_meter(M_44);
+    polka_set_bpm(120);
+    polka_set_rev(PK_REV_DEF);
+    polka.key = polka.req_key = 0;
+    for (i = 0; i < NPART; i++) {
+        polka_set_level(i, POLKA_LEVEL_DEF[i]);
+        pui.ivol[i] = PK_VOL_DEF * 1023u / 100u;
+    }
+    if (pui.pot_ok)
+        pui.gvol = (uint16_t)pui.pot;
+    pui.target = 0;
+    pui_apply_vol();
+    pui.moo_t = fm1_ms | 1u;                           /* MUH! */
+    if (clear) {
+        memset(pui_slots.s, 0, sizeof pui_slots.s);
+        pui_msg(pui_slots_store() ? "ALL RESET, SLOTS EMPTIED" : "RESET, SLOTS NOT SAVED");
+    } else
+        pui_msg("ALL RESET (SLOTS KEPT)");
 }
 
 /* power-on (main.c, before the audio starts): every part FM6, then the band; the first slot, if saved */
@@ -268,6 +338,9 @@ static void polka_ui_init(void)
     pui_slots_load();
     pui.slot = 0;
     pui_slot_apply(0);
+    pui_speaker(pui_slots.spk);
+    if (pui_slots.spk)
+        pui_msg("SPEAKER MODE ON (FX)");
     pui.dial = 0;
     pui.dirty = 1;
 }
@@ -382,9 +455,51 @@ static void polka_input(void)
     pui.glo_down = (uint8_t)b;
     if (pui.target && fm1_ms - pui.pot_t >= PUI_TARGET_MS)
         pui.target = 0;
-    /* SAVE (the start screen): into the selected slot; a full one only when held */
+    /* FX: SPEAKER MODE on / off (kept in the slots' file) */
+    b = pui_btn(B_FX);
+    if (b && !pui.fx_down) {
+        pui_speaker(!polka.spk);
+        pui_slots.spk = polka.spk;
+        pui_slots_store();
+        pui.spk_t = fm1_ms | 1u;
+        pui_msg(polka.spk ? "SPEAKER MODE ON" : "SPEAKER MODE OFF");
+    }
+    pui.fx_down = (uint8_t)b;
+    /* HOME held (the start screen): the reset; with SAVE held too, the slots emptied as well */
+    b = pui_btn(B_HOME) && !playing;
+    if (b && !pui.home_down) {
+        pui.home_t0 = fm1_ms;
+        pui.home_done = pui.home_clear = 0;
+        pui.both_t0 = 0;
+    }
+    if (b) {
+        uint32_t sv = pui_btn(B_SAVE);
+        if (sv && !pui.both_t0)
+            pui.both_t0 = fm1_ms | 1u;
+        else if (!sv)
+            pui.both_t0 = 0;
+        if (sv && !pui.home_clear && fm1_ms - pui.both_t0 >= PUI_HOME_MS) {
+            pui.home_clear = pui.home_done = 1;
+            pui_reset(1);
+        } else if (!sv && !pui.home_done && fm1_ms - pui.home_t0 >= PUI_HOME_MS) {
+            pui.home_done = 1;
+            pui_reset(0);
+        } else if (!pui.home_clear && fm1_ms - (sv ? pui.both_t0 : pui.home_t0) >= 400u && (!pui.home_done || sv)) {
+            char m[32];
+            uint32_t left = (PUI_HOME_MS - (fm1_ms - (sv ? pui.both_t0 : pui.home_t0)) + 999u) / 1000u, n;
+            n = pui_cat(m, 0, sv ? "EMPTY ALL SLOTS IN " : "RESET ALL IN ");
+            m[n] = (char)('0' + left % 10u);
+            m[n + 1u] = 0;
+            pui_msg(m);
+        }
+    }
+    pui.home_down = (uint8_t)b;
+    /* SAVE (the start screen): into the selected slot; a full one only when held (not while HOME is held) */
     b = pui_btn(B_SAVE) && !playing;
-    if (b && !pui.save_down) {
+    if (b && pui.home_down) {
+        pui.save_down = 1;
+        pui.save_long = 1;                             /* (swallowed: HOME's) */
+    } else if (b && !pui.save_down) {
         pui.save_t0 = fm1_ms;
         pui.save_long = 0;
         if (!pui_slots.s[pui.slot].used) {
@@ -724,6 +839,10 @@ static void pui_draw_state(void)
         draw_text_line(0, 128, 240, &AF_S, b, T_WARN, T_BG, 1);
         return;
     }
+    if (pui.spk_t && fm1_ms - pui.spk_t < PUI_MSG_MS) {   /* FX pressed: what it did, a moment */
+        draw_text_line(0, 128, 240, &AF_S, polka.spk ? "SPEAKER MODE ON" : "SPEAKER MODE OFF", T_THEME, T_BG, 1);
+        return;
+    }
     n = pui_cat(b, 0, st == 6u && pk_grand() ? "BIG BREAK" : S[st]);
     if (st >= 5u && polka_next_key() != polka.key) {   /* .. TO E-flat */
         if (st == 5u)
@@ -821,7 +940,7 @@ static void pui_draw_beat(uint32_t kind)
 
 static void pui_draw_play(void)
 {
-    uint32_t i, st = pui_state(), beat, kind = pui.beat_kind;
+    uint32_t i, st = pui_state() | (pui.spk_t && fm1_ms - pui.spk_t < PUI_MSG_MS) << 4, beat, kind = pui.beat_kind;
     int32_t v = pui_vol(), nk = polka_next_key();
     if (pui.dirty || pui.mode != 2u) {
         lcd_fill(0, 0, 240, 240, T_BG);
@@ -895,8 +1014,9 @@ static void polka_draw(void)
 /* ------------------------------------------------------------------ LEDs --- */
 /* lit: PLAY green while the band plays, its own LED while an outro is coming; an OCT for its break; GLO while an
  * instrument has MASTER; SAVE a moment after saving; the keys of the melodies' notes. Breathing: SEL while it can
- * re-anchor the key; SAVE while it must be held. The faint glow (the darker one): every other button that does
- * something now (the start screen: PLAY, OCT- OCT+, SAVE, GLO; playing: OCT- OCT+, SEL, GLO) */
+ * re-anchor the key; SAVE while it must be held; FX while SPEAKER MODE is on; HOME while it is held. The faint glow
+ * (v0.31: the brighter of the two): every other button that does something now (the start screen: PLAY, OCT- OCT+,
+ * SAVE, GLO, FX, HOME; playing: OCT- OCT+, SEL, GLO, FX) */
 static void polka_leds(void)
 {
     uint8_t nl[FM1_NCOL] = {0}, nd[FM1_NCOL] = {0}, nb[FM1_NCOL] = {0};
@@ -914,6 +1034,7 @@ static void polka_leds(void)
         led_put(nd, panel.btn[B_OCTUP], 1);
         led_put(nd, panel.btn[B_SCL], 1);
         led_put(nd, panel.btn[B_GLO], 1);
+        led_put(nd, panel.btn[B_FX], 1);
         led_put(nl, panel.btn[B_OCTUP], up == BRK_UP || up == BRK_PLAIN_UP);
         led_put(nl, panel.btn[B_OCTDN], up == BRK_DOWN || up == BRK_PLAIN_DOWN);
         led_put(nl, panel.btn[B_SCL], polka.sel_req != 0u);
@@ -937,13 +1058,17 @@ static void polka_leds(void)
         led_put(nd, panel.btn[B_OCTUP], 1);
         led_put(nd, panel.btn[B_SAVE], 1);
         led_put(nd, panel.btn[B_GLO], 1);
+        led_put(nd, panel.btn[B_FX], 1);
+        led_put(nd, panel.btn[B_HOME], 1);
+        led_put(nl, panel.btn[B_HOME], pui.home_down);
         led_put(nb, panel.btn[B_SAVE], full);
         led_put(nl, panel.btn[B_SAVE], pui.save_down && pui.save_long);
         led_put(nl, panel.btn[B_OCTDN], (pui.oct_down & 1u) != 0u);
         led_put(nl, panel.btn[B_OCTUP], (pui.oct_down & 2u) != 0u);
     }
     led_put(nl, panel.btn[B_GLO], pui.target != 0u);
-    fm1_led_dim_level(1);                              /* the darker glow: a dark beer hall */
+    led_put(nl, panel.btn[B_FX], polka.spk != 0u);
+    fm1_led_dim_level(0);                              /* the brighter of the two glows (v0.31; 0.3 had the darker) */
     for (c = 0; c < FM1_NCOL; c++) {
         nd[c] &= (uint8_t)~(nl[c] | nb[c]);
         nl[c] &= (uint8_t)~nb[c];
