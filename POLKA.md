@@ -39,7 +39,7 @@ Lederhosen and Dirndl under a purple sunset. The settings are kept from song to 
 | **SELECT** (top right) | Tempo, 100 to 140 BPM (starts at 120). In 6/8 the band plays a third faster, so a dotted quarter at 124 is 110. |
 | **PRESETS** (bottom left) | Reverb, 0 to 10: 0 dry, 1 a room, 2–6 a hall growing to a big hall (3, the start, is about v0.21's sound), 7–10 the big hall with echo, 10 "over the top of the mountain". The mountain in the lower left grows with it. |
 | **ARP** | **Speaker mode** on/off, for the FM-1's built-in speaker: the tuba and baritone louder against the others, the middle of the sound lifted, the bass heard through its harmonics (the speaker EQ's BASS+) and a gentle compression. Turn it off for headphones. ARP lights while it is on and a small cowbell shows on the top line; it is kept after power-off. (The FM-1 cannot tell when headphones are plugged in, so it is a switch. v0.31 had it on FX.) |
-| **The keys** | The **singer**: she sings the key you press, "aah" when it is higher than the last one, "ooh" when lower. Tap for a clean note; hold about half a second and a vibrato fades in; hold 1.5 s and she **yodels**, flipping up to the chord tone above (a third or a fourth) and back, the top note in falsetto. While she sings, the keys light up with her notes and the clarinet and trombone play a little softer. She has one of the eight voices of her own; the band has the other seven. |
+| **The keys** | The **singer**: she sings the key you press, "aah" when it is higher than the last one, "ooh" when lower. Tap for a clean note; hold about half a second and a vibrato fades in; hold 1.5 s and she **yodels**, flipping up to the chord tone above (a third or a fourth) and back, fast (ten flips a second, at any tempo), the top note in falsetto. While she sings, the keys light up with her notes and the clarinet and trombone play a little softer. She has one of the eight voices of her own; the band has the other seven. |
 | **FX** held | Every note yodels at once |
 | **LFO** | The beer tent **claps** along on the backbeat (4/4: 2 and 4; 3/4: 2 and 3; 6/8: 1 and 4), on/off. LFO lights while they clap; after 16 bars without claps it breathes as a reminder. |
 | **LFO** held 0.6 s | The crowd shouts **"Hey!"** on the next Hey beat (4/4 and 6/8: beat 4, 3/4: beat 1). The clarinet and accordion/trombone drop out for that beat; the tuba and baritone keep going. |
@@ -149,6 +149,11 @@ held note or rest.
 - PLAY lights green while the band plays; its own light comes on when the outro is coming.
 - The keys light up with the notes of every instrument at level 4 or 5 (just for show), folded into F3 .. G5; while
   the singer sings, with her own keys instead.
+
+## What changed in v0.41 (bug fixes)
+
+- The yodel is much faster: ten flips a second, at any tempo (it used to follow the beat).
+- The trombone is half as loud again (+3.5 dB), in speaker mode too.
 
 ## What changed in v0.4
 

@@ -9,14 +9,16 @@
  * (F3 .. G5 as the keys are), the last key pressed sounds; a key let go with others held goes back to the highest
  * of them, legato. "Aah" when the note is higher than the one before, "ooh" when lower, a repeated note keeps its
  * vowel. Held 0.5 s a vibrato fades in; held 1.5 s it yodels: a flip up to the chord tone above (a third or a
- * fourth) and back, each eighth note, the upper note in falsetto (softer source, more breath, "ii"). FX held: every
- * note yodels at once. While it sings the clarinet and the trombone play a little softer (polka.duck). */
+ * fourth) and back, 10 flips a second at any tempo (v0.41), the upper note in falsetto (softer source, more breath,
+ * "ii"). FX held: every note yodels at once. While it sings the clarinet and the trombone play a little softer
+ * (polka.duck). */
 
 #define PS_KEYS 27u
 #define PS_HEY_N 3u
 #define PS_PROST_N 2u
 #define PS_VIB_INC ((uint32_t)(5602ull * 4294967296ull / 1000ull / FS))   /* 5.6 Hz */
 #define PS_MS(x) ((uint32_t)(x) * (FS / 1000u))
+#define PS_YODEL PS_MS(100)               /* the yodel: a flip every 100 ms, 10 a second, at any tempo (v0.41) */
 enum { PS_A = 0, PS_E = 32, PS_I = 64, PS_O = 96, PS_U = 127 };   /* the formant engine's vowels (VOWL) */
 
 static track_t ps_trk;                    /* the formant engine's parameters for each call (only p[] is read) */
@@ -166,8 +168,7 @@ static void ps_sing(int32_t *buf, uint32_t n)
         return;
     yodel = ps.note >= 0 && (ps.fx || ps.held >= PS_MS(1500));
     if (yodel) {
-        int32_t up = (polka.sec == PK_IDLE || polka.sec == PK_INTRO)
-                         ? (ps.held / PS_MS(150)) & 1u : (polka.s >> 1) & 1u;
+        int32_t up = (int32_t)((ps.held / PS_YODEL) & 1u);   /* (a fixed rate, whatever the tempo: v0.41) */
         if (!ps.up) {                                  /* the chord tone a third or a fourth above */
             pk_hx_t h = polka.cur;
             int32_t i;

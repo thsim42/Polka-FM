@@ -349,6 +349,26 @@ int main(int argc, char **argv)
     check(lit_key() == 1u << 17, "singing: the keys show the singer's own notes");
     run(1500);
     check(ps.up > 0, "held 1.5 s: the yodel");
+    {   /* v0.41: the yodel flips 10 times a second, fast at any tempo */
+        static const uint16_t bpm[2] = {80, 170};
+        uint32_t t, k, flips;
+        uint16_t was = polka.bpm;
+        for (k = 0; k < 2u; k++) {
+            uint8_t f;
+            polka_set_bpm(bpm[k]);
+            run(20);
+            f = ps.flip;
+            for (flips = 0, t = 0; t < 200u; t++) {   /* 2 s, every 10 ms */
+                run(10);
+                flips += ps.flip != f;
+                f = ps.flip;
+            }
+            printf("    (yodel at %u BPM: %u flips in 2 s)\n", bpm[k], flips);
+            check(flips >= 18u && flips <= 22u, k ? "the yodel at 170 BPM: 10 flips a second"
+                                                   : "the yodel at 80 BPM: 10 flips a second");
+        }
+        polka_set_bpm(was);
+    }
     web_keys(0);
     run(500);
     /* PLEASURE MODE: HOME on and off, a scene each time */

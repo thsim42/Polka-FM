@@ -47,7 +47,7 @@
  * plays at most 3 notes: 6 at most, the release tails in the 2 left. polka.on is 0 until polka_ui.c turns the band
  * on: the host tests and Felucca's own sequencer behave as before. */
 
-#define POLKA_VERSION "0.4"               /* (the installer page shows it: .github/workflows/build.yml) */
+#define POLKA_VERSION "0.41"              /* (the installer page shows it: .github/workflows/build.yml) */
 
 enum { PK_CLAR, PK_ACC, PK_HORN, PK_TUBA };
 enum { PK_IDLE, PK_INTRO, PK_SONG, PK_OUTRO, PK_BREAK };
@@ -1628,8 +1628,8 @@ static int32_t polka_next_key(void)
 /* ----------------------------------------------------------- the sounds --- */
 static const int16_t PK_LVL[NPART] = {100, 100, 121, 127};   /* (0.21: the baritone +5.5 dB, the tuba +13.5 dB) */
 static const int16_t PK_LVL_SPK[NPART] = {92, 92, 127, 127}; /* SPEAKER MODE: the brass 3 .. 4 dB up on the others */
-#define PK_LVL_BONE 106                                      /* the trombone (on the accordion's part) */
-#define PK_LVL_BONE_SPK 112
+#define PK_LVL_BONE 113                                      /* the trombone (on the accordion's part); v0.41: +3.5 dB, half as loud again */
+#define PK_LVL_BONE_SPK 119                                  /* .. in SPEAKER MODE (the same +3.5 dB) */
 static const int16_t PK_REV[NPART] = {30, 22, 22, 10};       /* the reverb sends of v0.21 */
 static const int16_t PK_DLY[NPART] = {70, 50, 36, 12};       /* .. the echo's */
 
