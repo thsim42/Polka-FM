@@ -623,7 +623,8 @@ static void polka_clock(uint32_t top)
         polka.pos = polka.req_pos;
         polka.cur = pk_hx_at(polka.bar);
     } else if ((polka.s + 4u == len || polka.s + 2u == len) && !polka.trans && polka.sec == PK_SONG &&
-               polka.req_pos != polka.pos && !polka.brk_req && !polka.outro_req && !polka.sel_req) {
+               polka.req_pos != polka.pos &&
+               !polka.brk_req && !polka.outro_req && !polka.sel_req) {
         pk_prepare(polka.s + 4u == len ? 2u : 1u);     /* asked for before the last two beats: both; else the last */
     }
     if (polka.rit && polka.sec == PK_BREAK) {          /* a grand break: slower over its two bars */
@@ -1641,7 +1642,7 @@ static void polka_set_level(uint32_t ins, uint32_t lvl)
     int legato;
     ins %= NPART;
     lvl = lvl > (ins == PK_ACC ? PK_ACC_LEVELS : PK_LEVELS) ? (ins == PK_ACC ? PK_ACC_LEVELS : PK_LEVELS) : lvl;
-    if (ins == PK_ACC && lvl && (lvl >= 4u) != (polka.bone != 0)) {   /* knob 3 between the accordion and the trombone */
+    if (ins == PK_ACC && (lvl >= 4u) != (polka.bone != 0)) {   /* knob 3 between the accordion and the trombone (OFF: the accordion) */
         polka.level[ins] = 0;                          /* (silent while the patch changes) */
         pk_acc_patch(lvl >= 4u);
     }

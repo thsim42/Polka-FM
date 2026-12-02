@@ -3,7 +3,7 @@
 Polka-FM turns the M-VAVE FM-1 into a polka machine. It is a fork of Felucca (below).
 
 - **Install:** plug in the FM-1 and open <https://thsim42.github.io/Polka-FM/> in Chrome or Edge ([details](INSTALL-TEST-BUILD.md))
-- **Controls:** see [POLKA.md](POLKA.md). Short version: on the start screen OCT−/OCT+ pick the meter (4/4, 3/4, 6/8), ALGORITHM a save slot, SAVE saves, HOME held resets. Playing: MASTER volume (GLO: per instrument), SELECT tempo, PRESETS reverb, ALGORITHM chord (five places, with register), OCT+/OCT− breaks into the trio and back home, SEL a quiet key change, KNOB 1–4 tuba / baritone / accordion / clarinet (off + 5 levels), PLAY intro / outro (hold to stop), FX speaker mode for the built-in speaker.
+- **Controls:** see [POLKA.md](POLKA.md). Short version: on the start screen OCT−/OCT+ pick the meter (4/4, 3/4, 6/8), ALGORITHM a save slot, SAVE saves, HOME held resets. Playing: MASTER volume (GLO: per instrument), SELECT tempo, PRESETS reverb, ALGORITHM chord (five places, with register), OCT+/OCT− breaks into the trio and back home, SEL a quiet key change, KNOB 1–4 tuba / baritone / accordion or trombone / clarinet, PLAY intro / outro (hold to stop), ARP speaker mode for the built-in speaker, EDIT harmony mode (six beer glasses), LFO claps (held: "Hey!"), FX held yodel, HOME pleasure mode (dancing scenes), and the keys play the singer.
 - Every push is built by GitHub Actions (`.github/workflows/build.yml`); the firmware is under the run's *Artifacts*.
 
 ---
