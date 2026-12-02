@@ -95,6 +95,13 @@ static struct {
 
 static int32_t pui_clamp(int32_t v, int32_t lo, int32_t hi) { return v < lo ? lo : v > hi ? hi : v; }
 
+static int pui_same(const char *a, const char *b)     /* (no libc on the FM-1) */
+{
+    while (*a && *a == *b)
+        a++, b++;
+    return *a == *b;
+}
+
 static void pui_msg(const char *s)
 {
     uint32_t n = 0;
@@ -529,7 +536,7 @@ static void pui_draw_start(void)
         ub[n + 1u] = 0;
         text = ub;
     }
-    if (all || pui.s_uboot != ui.uboot || strcmp(pui.s_text, text)) {
+    if (all || pui.s_uboot != ui.uboot || !pui_same(pui.s_text, text)) {
         uint32_t n = 0;
         while (text[n] && n + 1u < sizeof pui.s_text) {
             pui.s_text[n] = text[n];
@@ -769,7 +776,7 @@ static void pui_draw_key(void)
  * from 7 the echo's rings beside it */
 static void pui_draw_mountain(void)
 {
-    int32_t r = polka.rev, h = 4 + r * 3, w = 14 + r * 3, x0 = 26, base = 33, y, k;
+    int32_t r = polka.rev, h = 4 + r * 5 / 2, w = 14 + r * 3, x0 = 22, base = 33, y, k;
     uint16_t m = T_THEME, sn = RGB(250, 250, 255);
     cv_begin(60, 36, T_BG);
     cv_rect(0, base, 60, 2, T_LINE);
@@ -784,8 +791,15 @@ static void pui_draw_mountain(void)
             int32_t half = (w / 3) * (y + 1) / (h / 2 > 0 ? h / 2 : 1);
             cv_rect(x0 - 12 - half, base - h / 2 + y, 2 * half + 1, 1, T_MID);
         }
-    for (k = 0; k < r - 6; k++)                        /* the echoes: rings to the right of the top */
-        pui_ring(x0 + 8, base - h + 4, 6 + 5 * k, 1, k & 1 ? T_MID : T_THEME);
+    for (k = 0; k < r - 6; k++) {                      /* the echoes: arcs to the right of the top */
+        int32_t cx = x0 + 3, cy = base - h + 3, rr = 7 + 5 * k, xx, yy;
+        for (yy = -rr; yy <= rr; yy++)
+            for (xx = 1; xx <= rr; xx++) {
+                int32_t q = xx * xx + yy * yy;
+                if (q <= rr * rr + rr && q > (rr - 1) * (rr - 1) + (rr - 1) && xx * 2 > (yy < 0 ? -yy : yy))
+                    cv_pset(cx + xx, cy + yy, k & 1 ? T_MID : T_THEME);
+            }
+    }
     cv_rect(0, 0, 60, 1, T_BG);
     cv_blit(2, PUI_BOT_Y);
 }
