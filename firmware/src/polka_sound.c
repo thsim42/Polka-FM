@@ -149,9 +149,10 @@ static int32_t ps_top(const uint32_t *m, int32_t skip)    /* the highest note in
             return k;
     return -1;
 }
+static uint32_t tw_keys(void);
 static void ps_keys(void)
 {
-    uint32_t in = fm1_in.notes & ps_key_mask(), cur[4], on[4], ex[4], k, any = 0, anyon = 0;
+    uint32_t in = tw_keys() & ps_key_mask(), cur[4], on[4], ex[4], k, any = 0, anyon = 0;
     int32_t n = -1;
     for (k = 0; k < 4u; k++) {
         ex[k] = ps.ext[k] | ps.ext_ped[k];
@@ -261,9 +262,14 @@ static void ps_sing(int32_t *buf, uint32_t n)
  * 2 the tuba, 3 the baritone, 4 the accordion (or the trombone), 5 the clarinet: its own player steps back while you
  * play and comes back a bar or two after your last note (polka.guest_*); CC7 sets that instrument's volume (as
  * MASTER does, polka_ui.c). The others are not heard. -1: done here; else the channel of the track that plays it */
+static void tw_midi(uint32_t st, uint32_t d1, uint32_t d2);
+static int tw_live_off(void);
 static int32_t polka_midi(uint32_t st, uint32_t ch, uint32_t d1, uint32_t d2)
 {
     uint32_t k;
+    if (tw_live_off())                                 /* (a TimeWarp replay: its own MIDI only) */
+        return -1;
+    tw_midi(st | ch, d1, d2);                          /* (TimeWarp logs it) */
     if (st == 0x90u && !d2)
         st = 0x80u;
     if (ch == 0u) {

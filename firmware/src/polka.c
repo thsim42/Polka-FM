@@ -2222,6 +2222,9 @@ static void pk_resolve_lt(pk_ev_t *e, uint32_t i)
     e->note[0] = (uint8_t)(pk_rand(polka.song_bars * 5u + i + 613u) % 3u ? r : r - 5);
 }
 
+#ifdef POLKA_TEST_HASH
+static uint32_t polka_test_hash;           /* every step the band writes, hashed (tests/polka_ui_test.c: TimeWarp) */
+#endif
 /* seq.c seq_tick: step t->seq_idx of track t has just started (top: PLAY's first); write it, and the next one */
 static __attribute__((noinline)) void polka_step(track_t *t, uint32_t top)
 {
@@ -2235,6 +2238,10 @@ static __attribute__((noinline)) void polka_step(track_t *t, uint32_t top)
     pk_resolve_lt(&e, i);
     pk_write(&t->step[t->seq_idx % NSTEP], &e);
     polka.n2[i][t->seq_idx & 1u] = e.n2;
+#ifdef POLKA_TEST_HASH
+    polka_test_hash = polka_test_hash * 1000003u ^ (i | (uint32_t)e.time << 2 | (uint32_t)e.note[0] << 8 |
+                                                    (uint32_t)e.vel << 16 | (uint32_t)e.n2 << 24);   /* (the tests) */
+#endif
     if (e.time == ST_NOTE) {
         polka.last_n[i] = e.note[0];
         polka.last_fn[i] = polka.cur.fn;
@@ -2276,6 +2283,7 @@ static void polka_rep(track_t *t, const step_t *s)
 
 /* ------------------------------------------------------- the transport --- */
 /* PLAY stopped: the intro, from the top */
+static void tw_record_arm(void);
 static void polka_start(void)
 {
     uint32_t i;
@@ -2299,6 +2307,9 @@ static void polka_start(void)
         polka.intro_next = (uint8_t)((polka.intro_next + 1u) % PK_NINTRO);
     }
     polka.sec = PK_INTRO;
+    for (i = 0; i < NPART; i++)                        /* (X: nothing from the song before: TimeWarp replays it */
+        polka.last_n[i] = 0;                           /* note for note) */
+    tw_record_arm();
     transport_req = 1;
 }
 /* PLAY while playing: the next outro from the next bar line (after a break: when it is over) */
@@ -2523,3 +2534,4 @@ static void polka_band(void)
 }
 
 #include "polka_sound.c"                  /* the singer, the claps, "Hey!", "Prost!" (v0.4) */
+#include "polka_tw.c"                     /* X: TimeWarp: the song logged as played, and replayed */

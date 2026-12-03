@@ -6,6 +6,7 @@
  *      -o build/host/polka_ui_test tests/polka_ui_test.c -lm
  *   build/host/polka_ui_test [OUT.wav [SHOTS_DIR]]
  * Screenshots: SHOTS_DIR/NAME.ppm, 240 x 240. */
+#define POLKA_TEST_HASH 1                 /* (polka.c: the band's steps hashed: TimeWarp's replay checked) */
 #include "../web/emu/felucca_web.c"
 
 static FILE *wav;
@@ -631,6 +632,60 @@ int main(int argc, char **argv)
         for (t = 0; t < 15000u && song.playing; t += 10u)
             run(10);
 #undef MIDI
+    }
+    /* X: TimeWarp: a song played, REC, into a bottle; PLAY on the bottle: the same song again, note for note */
+    {
+        uint32_t h1, h2, k0;
+        run(500);
+        polka_test_hash = 0;
+        press(B_PLAY, 80);
+        bars(5);
+        turn(EN_ALGO, 1);                              /* the high IV */
+        bars(2);
+        turn(EN_K1, 1);                                /* the tuba a level up */
+        press(B_LFO, 80);                              /* the claps */
+        web_keys(1u << 10);                            /* the singer */
+        run(700);
+        web_keys(0);
+        turn(EN_ALGO, -1);
+        bars(2);
+        press(B_OCTUP, 80);                            /* a break */
+        bars(4);
+        turn(EN_SELECT, 6);                            /* faster */
+        turn(EN_ALGO, -1);                             /* the low V7 */
+        bars(2);
+        turn(EN_ALGO, 1);
+        midi_enqueue(0x09u | 0x91u << 8 | 41u << 16 | 100u << 24, 2u);   /* a guest on the tuba (MIDI ch 2) */
+        run(400);
+        midi_enqueue(0x09u | 0x81u << 8 | 41u << 16, 2u);
+        bars(1);
+        press(B_PLAY, 80);                             /* the outro */
+        for (t = 0; t < 20000u && song.playing; t += 10u)
+            run(10);
+        run(300);
+        h1 = polka_test_hash;
+        check(tw.have && tw_head()->len > sizeof(tw_head_t), "TimeWarp: the song just played is logged");
+        press(B_REC, 80);
+        check(pui.shelf, ".. REC opens the beer bottles");
+        k0 = pui.bottle;
+        press(B_REC, 80);
+        check((pui.bottles >> k0) & 1u, ".. REC again: the song in the bottle");
+        run(2000);
+        shot("18-start-bottles-open");
+        turn(EN_K1, -1);                               /* (the knobs moved since: the replay has its own) */
+        turn(EN_SELECT, -10);
+        polka_test_hash = 0;
+        press(B_PLAY, 80);
+        check(tw.play || tw.arm == 2u, ".. PLAY on the full bottle: the song again");
+        for (t = 0; t < 120000u && song.playing; t += 10u)
+            run(10);
+        run(300);
+        h2 = polka_test_hash;
+        check(h1 == h2 && h1 != 0u, ".. note for note");
+        check(!tw.play && !song.playing, ".. and it ends as it ended");
+        pui.bottles = 0;
+        pui_bottles_scan();
+        check((pui.bottles >> k0) & 1u, ".. kept in flash (power-on finds it)");
     }
     if (wav) {
         fseek(wav, 0, SEEK_SET);

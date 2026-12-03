@@ -1472,6 +1472,16 @@ static void events_block(uint32_t n)
         } else
             midi_event(st, ch, d1, d2);
     }
+#if POLKA_FM
+    {                                                 /* X: TimeWarp (polka_tw.c): the controls logged or replayed, */
+        uint32_t m;                                   /* before the parts play this block */
+        polka_tw_block();
+        tw.inj = 1;
+        while ((m = polka_tw_midi()) != 0u)
+            midi_event(m & 0xF0u, m & 0x0Fu, (m >> 8) & 0x7Fu, (m >> 16) & 0x7Fu);
+        tw.inj = 0;
+    }
+#endif
     if (clock_mode) {
         seq_n = 0;
         if (song.playing) {
