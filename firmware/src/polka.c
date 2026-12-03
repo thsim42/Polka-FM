@@ -123,6 +123,8 @@ static struct {
     int8_t lead_d, lead_dir;              /* the melody's way in: the new chord's third (a degree of the new key), from
                                            * above (+1) or below (-1) */
     uint8_t last_mel;                     /* the melody's last note (MIDI): where the way in starts from */
+    uint8_t last_n[NPART];                /* X: each part's note sounding (0: resting), for pk_resolve_lt */
+    int8_t last_fn[NPART], last_key[NPART];   /* .. the chord it sounded over */
     uint8_t seed;                         /* +1 each PLAY: the accordion's rhythms vary */
     uint16_t song_bars;                   /* bars of SONG played (the tune's place) */
     uint8_t motif_n;                      /* X: +1 after each break (a fresh motif after a modulation) */
@@ -2138,6 +2140,52 @@ static void pk_intro_vel(pk_ev_t *e, uint32_t bar)
                            100u);
 }
 
+/* X (Thomas): the leading tone resolves, in either of two ways (both in play, so it is not always the same). The
+ * baritone or the trombone on the old chord's note a semitone under the new root (A over F7 going to B-flat) must not
+ * leap to the new chord's third (D: it sounds like a major 7th falling to the 3rd). Before the bar line, when the change
+ * is known (1 in 2): it leaves the A on the bar's last sixteenth for the old chord's fifth or seventh next to the new
+ * third (C or E-flat, then D is fine). On the new chord, if its first note would leap from the A to the third: it goes
+ * up to the root (B-flat) or now and then (1 in 3) down to the fifth (F) instead */
+static void pk_resolve_lt(pk_ev_t *e, uint32_t i)
+{
+    int32_t p = e->time == ST_NOTE && e->n == 1u ? e->note[0] : polka.last_n[i], n, r;
+    if (!p || polka.sec == PK_IDLE || !(i == PK_HORN || (i == PK_ACC && polka.bone)))
+        return;
+    if (polka.s + 1u == pk_len() && polka.sec == PK_SONG) {                    /* (the bar's last sixteenth: start somewhere else) */
+        pk_hx_t nh = polka.cur;
+        int32_t t3, a, b;
+        if (polka.trans || polka.req_pos == polka.pos || e->time == ST_REST)
+            return;
+        nh.fn = (int8_t)pk_pos_fn(polka.req_pos);
+        nh.reg = (int8_t)pk_pos_reg(polka.req_pos);
+        if (pk_tone(&nh, 0, p + 1) != p + 1 || pk_rand(polka.song_bars * 3u + i + 389u) & 1u)
+            return;
+        t3 = pk_tone(&nh, 2, p);
+        a = t3 - 2;                                    /* (the old fifth, C) */
+        b = t3 + 1;                                    /* (the old seventh, E-flat) */
+        a = pk_is_ct_pitch(&polka.cur, a) ? a : 0;
+        b = pk_is_ct_pitch(&polka.cur, b) ? b : 0;
+        if (a && b)
+            a = pk_rand(polka.song_bars + i + 77u) & 1u ? a : b;
+        else if (!a)
+            a = b;
+        if (a) {
+            pk_note(e, a, 84);
+            e->slide = 0;
+        }
+        return;
+    }
+    if (e->time != ST_NOTE || e->n != 1u || !polka.last_n[i] ||
+        (polka.last_fn[i] == polka.cur.fn && polka.last_key[i] == polka.cur.key))
+        return;                                        /* (only its first note on a new chord) */
+    p = polka.last_n[i];
+    n = e->note[0];
+    r = pk_tone(&polka.cur, 0, p + 1);                 /* (the new root nearest above the old note) */
+    if (r != p + 1 || ((n - pk_tone(&polka.cur, 2, n)) % 12 + 12) % 12)
+        return;
+    e->note[0] = (uint8_t)(pk_rand(polka.song_bars * 5u + i + 613u) % 3u ? r : r - 5);
+}
+
 /* seq.c seq_tick: step t->seq_idx of track t has just started (top: PLAY's first); write it, and the next one */
 static __attribute__((noinline)) void polka_step(track_t *t, uint32_t top)
 {
@@ -2148,8 +2196,16 @@ static __attribute__((noinline)) void polka_step(track_t *t, uint32_t top)
     e = polka_event(i, polka.bar, polka.s);
     pk_event_after(&e, i, polka.bar, polka.s);
     pk_intro_vel(&e, polka.bar);
+    pk_resolve_lt(&e, i);
     pk_write(&t->step[t->seq_idx % NSTEP], &e);
     polka.n2[i][t->seq_idx & 1u] = e.n2;
+    if (e.time == ST_NOTE) {
+        polka.last_n[i] = e.note[0];
+        polka.last_fn[i] = polka.cur.fn;
+        polka.last_key[i] = polka.cur.key;
+    }
+    else if (e.time == ST_REST)
+        polka.last_n[i] = 0;
     if (i == PK_ACC && polka.bone && e.time == ST_NOTE)
         t->p[P_GLIDE] = e.glide;                       /* (the trombone's slow glissando: while it slides in) */
     if (e.time == ST_NOTE) {
