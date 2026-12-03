@@ -1586,7 +1586,7 @@ static void polka_draw(void)
  * instrument has MASTER; SAVE a moment after saving; ARP while SPEAKER MODE is on; LFO while the claps are on; FX
  * while it is held; HOME while it is held (the start screen) or PLEASURE MODE is on; the keys of the melodies' notes,
  * or the singer's keys while it sings. Breathing: SEL while it can re-anchor the key; SAVE while it must be held; LFO
- * after 16 bars without claps. The faint glow (v0.31: the brighter of the two): every other button that does
+ * after 16 bars without claps. The glow (X: ~10 % of lit, the mid level over the brighter glow): every other button that does
  * something now (the start screen: PLAY, OCT- OCT+, SAVE, GLO, ARP, EDIT, LFO, FX, HOME; playing: OCT- OCT+, SEL,
  * GLO, ARP, EDIT, LFO, FX, HOME). (The LEDs have one colour each: no red, no amber.) */
 static void polka_leds(void)
@@ -1661,13 +1661,14 @@ static void polka_leds(void)
     led_put(nl, panel.btn[B_ARP], polka.spk != 0u);
     led_put(nl, panel.btn[B_LFO], polka.claps != 0u);
     led_put(nl, panel.btn[B_FX], pui_btn(B_FX));
-    fm1_led_dim_level(0);                              /* the brighter of the two glows (v0.31; 0.3 had the darker) */
+    fm1_led_dim_level(0);                              /* the brighter of the two glows (v0.31; 0.3 had the darker), and
+                                                        * X: the steady mid level over it */
     for (c = 0; c < FM1_NCOL; c++) {
         nd[c] &= (uint8_t)~(nl[c] | nb[c]);
         nl[c] &= (uint8_t)~nb[c];
         fm1_led_dim[c] = nd[c];
         fm1_led_breath[c] = nb[c];
-        fm1_led_mid[c] = 0;
+        fm1_led_mid[c] = nd[c];                        /* X: the glow brighter, ~10 % (felucca.c FM1_LED_MID_N) */
     }
     for (c = 0; c < FM1_NCOL; c++)
         fm1_led[c] = nl[c];
