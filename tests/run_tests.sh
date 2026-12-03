@@ -284,6 +284,10 @@ cc -O2 -w $HALI -Ibuild/gen -o "$OUT/polka_render" tests/polka_render.c -lm
 for m in 0 1 2; do
     run "Polka-FM band, meter $m" "$OUT/polka_render" "$OUT/polka_$m.wav" "" $m
 done
+for m in 0 1 2; do   # X: the clarinet's virtuoso runs, the trombone's slides, in each meter
+    run "Polka-FM band, virtuoso runs and slides, meter $m" "$OUT/polka_render" "$OUT/polka_x$m.wav" \
+        "@3425 c-b- b-c- c-d- b-c- @3455 c-b- b-c- c-a- b-c- c-b- d-c- e-b- b-c- O" $m 3
+done
 run "Polka-FM band, reverb 0" "$OUT/polka_render" "$OUT/polka_r0.wav" "cc-b -cbc dSc-c O" 0 0
 run "Polka-FM band, reverb 10" "$OUT/polka_render" "$OUT/polka_r10.wav" "cc-b >c-b- cdcb <c-b O" 2 10
 run "Polka-FM band, speaker mode" "$OUT/polka_render" "$OUT/polka_spk.wav" "@5555 cc-b -cbc cdcb >c-b- <cebc O" 0 3 1
