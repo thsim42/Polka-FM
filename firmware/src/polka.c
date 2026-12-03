@@ -91,6 +91,9 @@ static struct {
     volatile uint8_t hey_beat;            /* the crowd's "Hey!" on this beat: the soloists rest (polka_sound.c) */
     volatile uint8_t duck;                /* the singer sings: the clarinet and the trombone a little softer */
     uint8_t n2[NPART][2];                 /* X: a step's second 32nd (RATCH x2 plays it: polka_rep), by step parity */
+    volatile uint8_t guest_held[NPART];   /* X: the external keyboard's notes held on an instrument's channel */
+    volatile uint8_t guest_bars[NPART];   /* .. its player steps back while held, and this many bar lines after */
+    volatile uint8_t midi_vol[NPART];     /* .. its Data Entry slider (CC7): 0x80 | 0..127 for polka_ui.c, 0 none */
     volatile uint8_t claps;               /* the beer tent claps along (LFO, polka_ui.c) */
     volatile uint8_t claps_off;           /* bars played without them (LFO's reminder after 16) */
     volatile uint8_t hey_req;             /* LFO held: a "Hey!" on the next Hey beat */
@@ -870,6 +873,12 @@ static void polka_clock(uint32_t top)
                                                         * block, the chord fades with the reverb */
             transport_req = 2;
         }
+    }
+    if (!polka.s) {                                    /* X: the external keyboard's guests: back after their bars */
+        uint32_t i;
+        for (i = 0; i < NPART; i++)
+            if (!polka.guest_held[i] && polka.guest_bars[i])
+                polka.guest_bars[i]--;
     }
     if (!polka.s) {                                    /* a bar line: what was asked for lands */
         polka.landed = (uint8_t)(polka.trans && polka.sec == PK_SONG && !top);
@@ -2097,8 +2106,8 @@ static pk_ev_t polka_event(uint32_t ins, uint32_t bar, uint32_t s)
 {
     pk_ev_t e = {0, {0, 0, 0}, ST_REST, 0, 0, 0, 0};
     uint32_t lvl = polka.level[ins], cell;
-    if (!lvl || polka.sec == PK_IDLE)
-        return e;
+    if (!lvl || polka.sec == PK_IDLE || polka.guest_held[ins] || polka.guest_bars[ins])
+        return e;                                      /* (X: a guest on the external keyboard plays its part) */
     if (polka.sec == PK_OUTRO && pk_ending_event(&e, ins, lvl, bar, s))
         return e;
     if (polka.sec == PK_BREAK) {

@@ -1677,6 +1677,13 @@ static void polka_leds(void)
 /* the main loop's frame (main.c) */
 static void polka_ui(void)
 {
+    uint32_t i;
+    for (i = 0; i < NPART; i++)                        /* X: an external keyboard's Data Entry slider (CC7) on an */
+        if (polka.midi_vol[i]) {                       /* instrument's channel: its volume, as MASTER sets it */
+            pui.ivol[i] = (uint16_t)((polka.midi_vol[i] & 127u) * 1023u / 127u);
+            polka.midi_vol[i] = 0;
+            pui_apply_vol();
+        }
     polka_input();
     polka_leds();
     polka_draw();

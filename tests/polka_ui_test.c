@@ -594,6 +594,44 @@ int main(int argc, char **argv)
     /* v0.5: the tempo down to 80 */
     turn(EN_SELECT, -80);
     check(polka.bpm == 80, "SELECT: down to 80 BPM");
+    /* X: the external keyboard (TRS MIDI IN): channel 1 the singer, two notes; 2 .. 5 the instruments step aside */
+    {
+#define MIDI(st, d1, d2) midi_enqueue(0x09u | (uint32_t)(st) << 8 | (uint32_t)(d1) << 16 | (uint32_t)(d2) << 24, 2u)
+        MIDI(0x90, 60, 100);
+        run(50);
+        check(ps.note == 60 && ps.from_ext, "MIDI ch 1: the singer sings the external key");
+        MIDI(0x90, 64, 100);
+        run(50);
+        check(ps.note == 64 && ps.note2 == 60 && voice_budget == NVOICE - 2u, ".. two keys: two notes (a voice from the band's)");
+        MIDI(0xB0, 64, 127);
+        MIDI(0x80, 64, 0);
+        MIDI(0x80, 60, 0);
+        run(50);
+        check(ps.note == 64, ".. the pedal holds them");
+        MIDI(0xB0, 64, 0);
+        run(400);
+        check(ps.note < 0 && voice_budget == NVOICE - 1u, ".. pedal up: she stops, the band gets its voice back");
+        press(B_PLAY, 80);
+        bars(2);
+        MIDI(0x91, 41, 100);
+        run(50);
+        {
+            uint32_t k, on = 0;
+            for (k = 0; k < NVOICE; k++)
+                on |= trk[PK_TUBA].v[k].active && trk[PK_TUBA].v[k].note == 41u;
+            check(polka.guest_held[PK_TUBA] == 1 && on, "MIDI ch 2: the tuba's guest plays, the band's tuba steps back");
+        }
+        MIDI(0x81, 41, 0);
+        bars(3);
+        check(!polka.guest_held[PK_TUBA] && !polka.guest_bars[PK_TUBA], ".. and is back a bar or two after the last note");
+        MIDI(0xB4, 7, 64);
+        run(50);
+        check(polka.vol[PK_CLAR] == 50u, "MIDI ch 5, Data Entry slider (CC7): the clarinet's volume");
+        press(B_PLAY, 80);
+        for (t = 0; t < 15000u && song.playing; t += 10u)
+            run(10);
+#undef MIDI
+    }
     if (wav) {
         fseek(wav, 0, SEEK_SET);
         wav_hdr(wav, wav_frames);

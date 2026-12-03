@@ -11,7 +11,8 @@
  * falling. Held 0.5 s a vibrato fades in; held 1.5 s it yodels: a hard flip up to the octave and back, 10 flips a
  * second at any tempo, "aah" below and "ee"/"eh" on top, bright and pressed like a yell (v0.41). FX held: every
  * note yodels at once. While it sings the clarinet and the trombone play a little softer
- * (polka.duck). */
+ * (polka.duck). X: an external keyboard on TRS MIDI IN, channel 1, plays her too, two notes at once (the second
+ * voice from the band's), with its bender, modulation lever, Data Entry slider and pedal (polka_midi). */
 
 #define PS_KEYS 27u
 #define PS_KEY_F 0x1u                     /* v0.5: the lowest F and F# show the hidden chords (polka_ui.c): no singer */
@@ -57,6 +58,15 @@ static struct {
     volatile uint8_t fx;                  /* FX held: every note yodels (polka_ui.c) */
     int32_t gain, gain_to;                /* the singer's level, Q12: a little louder high and rising, softer low and falling */
     voice_t v;
+    /* X: the external keyboard on MIDI channel 1 (TRS MIDI IN) plays the singer too, two notes at once */
+    uint32_t ext[4], ext_ped[4];          /* its keys down; let go with the pedal down (CC64) */
+    uint32_t all[4];                      /* the keys sung from (the FM-1's and the external ones) last time */
+    uint8_t ext_vel, ext_vol, ext_expr, ext_mod, ext_pedal;   /* the last velocity, CC7, CC11, CC1, CC64 */
+    uint8_t from_ext;                     /* the note sounding is the external keyboard's */
+    int32_t ext_bend;                     /* the bender, 1/256 semitone (+-2 semitones) */
+    int32_t note2, amp2, last2;           /* the second note (the external keyboard's next highest held), -1 none;
+                                           * its envelope; the last one (its release) */
+    voice_t v2;
     /* the claps */
     volatile uint8_t clap_req;
     uint32_t clap_t;                      /* samples since the claps started, 0 none */
@@ -68,7 +78,8 @@ static struct {
     uint32_t hey_t, prost_t;
     ps_copy_t hc[PS_HEY_N], pc[PS_PROST_N];
     uint32_t nz;                          /* noise */
-} ps = {.note = -1, .last = -1, .gain = 4096, .gain_to = 4096, .nz = 0x13579BDFu};
+} ps = {.note = -1, .last = -1, .gain = 4096, .gain_to = 4096, .nz = 0x13579BDFu, .ext_vel = 100, .ext_vol = 100,
+        .ext_expr = 127, .note2 = -1};
 
 static int32_t ps_noise(void)
 {
@@ -128,45 +139,63 @@ static void ps_vowel(int32_t vt, int32_t talk)
     ps.v.s[7] = 0;
 }
 
-/* the singer's keys: a new note, a legato step back to a key still held, the end */
+/* the singer's keys: a new note, a legato step back to a key still held, the end. The FM-1's keys (F3 .. G5) and,
+ * X, the external keyboard's (any note; held by its pedal too) as one set of 128 */
+static int32_t ps_top(const uint32_t *m, int32_t skip)    /* the highest note in m (not skip), -1 none */
+{
+    int32_t k;
+    for (k = 127; k >= 0; k--)
+        if (k != skip && (m[k >> 5] >> (k & 31) & 1u))
+            return k;
+    return -1;
+}
 static void ps_keys(void)
 {
-    uint32_t cur = fm1_in.notes & ps_key_mask(), on = cur & ~ps.keys, k;
+    uint32_t in = fm1_in.notes & ps_key_mask(), cur[4], on[4], ex[4], k, any = 0, anyon = 0;
     int32_t n = -1;
-    if (on) {
-        for (k = PS_KEYS; k-- > 0;)
-            if (on >> k & 1u) {
-                n = 53 + (int32_t)k;
-                break;
-            }
-    } else if (ps.note >= 0 && !(cur >> (ps.note - 53) & 1u) && cur) {
-        for (k = PS_KEYS; k-- > 0;)
-            if (cur >> k & 1u) {
-                n = 53 + (int32_t)k;
-                break;
-            }
-    } else if (!cur)
+    for (k = 0; k < 4u; k++) {
+        ex[k] = ps.ext[k] | ps.ext_ped[k];
+        cur[k] = ex[k];
+    }
+    cur[1] |= in << 21;                                /* (53 = 32 + 21: F3) */
+    cur[2] |= in >> 11;
+    for (k = 0; k < 4u; k++) {
+        on[k] = cur[k] & ~ps.all[k];
+        any |= cur[k];
+        anyon |= on[k];
+        ps.all[k] = cur[k];
+    }
+    ps.keys = in;
+    if (anyon)
+        n = ps_top(on, -1);
+    else if (ps.note >= 0 && !(cur[ps.note >> 5] >> (ps.note & 31) & 1u) && any)
+        n = ps_top(cur, -1);
+    else if (!any)
         ps.note = -1;
-    ps.keys = cur;
-    if (n < 0)
-        return;
-    if (ps.last >= 0 && n != ps.last)                  /* louder high and rising, softer low and falling (v0.41) */
-        ps.gain_to = LEVEL_Q12[112 + (n - 66) * 3 / 5 + (n > ps.last ? PS_DIR : -PS_DIR)];
-    else if (ps.last < 0)                              /* (a repeated note keeps its level) */
-        ps.gain_to = LEVEL_Q12[112 + (n - 66) * 3 / 5];
-    ps_vowel(PS_A, 40);                                /* "aah" on every key (v0.41) */
-    if (ps.amp == 0) {                                 /* from silence: no glide */
-        ps_fresh(&ps.v);
-        ps.p = ps.target = n << 8;
-        ps.vow_from = ps.vow;
-    } else
-        ps.target = n << 8;
-    ps.glide = 0;
-    ps.last = n;
-    ps.note = n;
-    ps.held = 0;
-    ps.up = 0;
-    ps.flip = 0;
+    if (n >= 0) {
+        ps.from_ext = (uint8_t)(ex[n >> 5] >> (n & 31) & 1u);
+        if (ps.last >= 0 && n != ps.last)              /* louder high and rising, softer low and falling (v0.41) */
+            ps.gain_to = LEVEL_Q12[clamp(112 + (n - 66) * 3 / 5 + (n > ps.last ? PS_DIR : -PS_DIR), 0, 127)];
+        else if (ps.last < 0)                          /* (a repeated note keeps its level) */
+            ps.gain_to = LEVEL_Q12[clamp(112 + (n - 66) * 3 / 5, 0, 127)];
+        ps_vowel(PS_A, 40);                            /* "aah" on every key (v0.41) */
+        if (ps.amp == 0) {                             /* from silence: no glide */
+            ps_fresh(&ps.v);
+            ps.p = ps.target = n << 8;
+            ps.vow_from = ps.vow;
+        } else
+            ps.target = n << 8;
+        ps.glide = 0;
+        ps.last = n;
+        ps.note = n;
+        ps.held = 0;
+        ps.up = 0;
+        ps.flip = 0;
+    }
+    n = ps.note >= 0 ? ps_top(ex, ps.note) : -1;       /* X: the second note: the external keyboard's next one */
+    if (n != ps.note2 && n >= 0 && !ps.amp2)
+        ps_fresh(&ps.v2);
+    ps.note2 = n;
 }
 
 static void ps_sing(int32_t *buf, uint32_t n)
@@ -180,7 +209,7 @@ static void ps_sing(int32_t *buf, uint32_t n)
     } else
         ps.amp -= ps.amp > 140 ? 140 : ps.amp;         /* (~170 ms release) */
     polka.duck = (uint8_t)(ps.amp > 0);
-    if (!ps.amp && !a0)
+    if (!ps.amp && !a0 && !ps.amp2)
         return;
     yodel = ps.note >= 0 && (ps.fx || ps.held >= PS_MS(1500));
     if (yodel) {
@@ -195,11 +224,15 @@ static void ps_sing(int32_t *buf, uint32_t n)
         ps.glide = 0;
         buzz = up ? 70 : 120;                          /* bright and pressed: a yell; the top a little rounder */
         breath = up ? 10 : 4;
-    } else if (ps.note >= 0 && ps.held >= PS_MS(500)) {
-        int32_t d = (int32_t)((ps.held - PS_MS(500)) / (PS_MS(600) / 90u));   /* the vibrato fades in, to 0.35 */
-        d = d > 90 ? 90 : d;                           /* semitone (1/256) */
-        ps.vib += PS_VIB_INC * n;
-        vib = (sine_i(ps.vib >> 0) * d) >> 15;
+    } else {
+        int32_t d = ps.note >= 0 && ps.held >= PS_MS(500) ? (int32_t)((ps.held - PS_MS(500)) / (PS_MS(600) / 90u)) : 0;
+        d = d > 90 ? 90 : d;                           /* the vibrato fades in, to 0.35 semitone (1/256); X: or the */
+        if (ps.ext_mod * 160 / 127 > d)                /* external keyboard's modulation lever: up to 0.6 */
+            d = ps.ext_mod * 160 / 127;
+        if (d) {
+            ps.vib += PS_VIB_INC * n;
+            vib = (sine_i(ps.vib >> 0) * d) >> 15;
+        }
     }
     if (!ps.glide && ps.p != ps.target)
         ps.glide = 4 << 8;                             /* (legato: ~40 ms over a few semitones) */
@@ -207,8 +240,79 @@ static void ps_sing(int32_t *buf, uint32_t n)
         int32_t d = ps.target - ps.p, st = ps.glide > 0 ? ps.glide / 8 : 128;
         ps.p += d > 0 ? (d < st ? d : st) : (-d < st ? d : -st);
     }
-    p = ps.p + vib;
+    p = ps.p + vib + ps.ext_bend;
     ps_formant(&ps.v, buf, n, p, a0, ps.amp, ps.vow_from, ps.vow, ps.talk, buzz, breath, 3, 72);
+    a0 = ps.amp2;                                      /* X: the second note (the external keyboard's), its own */
+    if (ps.note2 >= 0 && ps.note >= 0)                 /* envelope, the same vowel, vibrato and bend */
+        ps.amp2 += ps.amp2 < 32767 - 1000 ? 1000 : 32767 - ps.amp2;
+    else
+        ps.amp2 -= ps.amp2 > 140 ? 140 : ps.amp2;
+    if (ps.amp2 || a0)
+        ps_formant(&ps.v2, buf, n, ((ps.note2 >= 0 ? ps.note2 : ps.last2) << 8) + vib + ps.ext_bend, a0, ps.amp2,
+                   ps.vow_from, ps.vow, ps.talk, buzz, breath, 3, 72);
+    if (ps.note2 >= 0)
+        ps.last2 = ps.note2;
+    voice_budget = NVOICE - (ps.amp2 || ps.note2 >= 0 ? 2u : 1u);   /* (its voice from the band's: X) */
+}
+
+/* X: the external keyboard (TRS MIDI IN, seq.c midi_event). Channel 1 plays the singer: its keys (two at once, the
+ * second from the band's voices), the bender (+-2 semitones), the modulation lever (vibrato), the Data Entry slider
+ * (CC7: her volume), expression (CC11), the pedal (CC64). Channels 2 .. 5 take over an instrument in the knobs' order:
+ * 2 the tuba, 3 the baritone, 4 the accordion (or the trombone), 5 the clarinet: its own player steps back while you
+ * play and comes back a bar or two after your last note (polka.guest_*); CC7 sets that instrument's volume (as
+ * MASTER does, polka_ui.c). The others are not heard. -1: done here; else the channel of the track that plays it */
+static int32_t polka_midi(uint32_t st, uint32_t ch, uint32_t d1, uint32_t d2)
+{
+    uint32_t k;
+    if (st == 0x90u && !d2)
+        st = 0x80u;
+    if (ch == 0u) {
+        uint32_t w = d1 >> 5, b = 1u << (d1 & 31u);
+        if (st == 0x90u) {
+            ps.ext[w] |= b;
+            ps.ext_ped[w] &= ~b;
+            ps.ext_vel = (uint8_t)d2;
+        } else if (st == 0x80u) {
+            if (ps.ext_pedal && (ps.ext[w] & b))
+                ps.ext_ped[w] |= b;
+            ps.ext[w] &= ~b;
+        } else if (st == 0xE0u)
+            ps.ext_bend = ((int32_t)(d1 | d2 << 7) - 8192) / 16;
+        else if (st == 0xB0u) {
+            if (d1 == 1u)
+                ps.ext_mod = (uint8_t)d2;
+            else if (d1 == 7u)
+                ps.ext_vol = (uint8_t)d2;
+            else if (d1 == 11u)
+                ps.ext_expr = (uint8_t)d2;
+            else if (d1 == 64u) {
+                ps.ext_pedal = d2 >= 64u;
+                if (!ps.ext_pedal)
+                    for (k = 0; k < 4u; k++)
+                        ps.ext_ped[k] = 0;
+            } else if (d1 == 120u || d1 == 123u)
+                for (k = 0; k < 4u; k++)
+                    ps.ext[k] = ps.ext_ped[k] = 0;
+        }
+        return -1;
+    }
+    if (ch > 4u)
+        return -1;
+    k = 4u - ch;                                       /* (2 tuba .. 5 clarinet: PK_TUBA .. PK_CLAR) */
+    if (st == 0x90u) {
+        if (polka.guest_held[k] < 255u)
+            polka.guest_held[k]++;
+        polka.guest_bars[k] = 2;
+    } else if (st == 0x80u) {
+        if (polka.guest_held[k])
+            polka.guest_held[k]--;
+        polka.guest_bars[k] = 2;
+    } else if (st == 0xB0u && d1 == 7u) {
+        polka.midi_vol[k] = (uint8_t)(0x80u | d2);
+        return -1;
+    } else if (st == 0xB0u && (d1 == 120u || d1 == 123u))
+        polka.guest_held[k] = 0;
+    return (int32_t)k;
 }
 
 /* the claps: five people clapping, each a burst of noise a few ms apart, through a band around 1.2 kHz */
@@ -387,8 +491,16 @@ static void polka_extra(int32_t *l, int32_t *r, int32_t *rev, uint32_t n)
         sing[i] = shout[i] = cl[i] = cr[i] = 0;
     ps_sing(sing, n);
     ps.gain += (ps.gain_to - ps.gain) / 4;             /* (a few ms to the new level) */
-    for (i = 0; i < n; i++)
-        sing[i] = (int32_t)(((int64_t)sing[i] * ps.gain) >> 12);
+    {                                                  /* X: the external keyboard's: louder (it leads), its velocity,
+                                                        * its Data Entry slider (CC7) and expression (CC11) */
+        int32_t g = ps.gain;
+        if (ps.from_ext) {
+            int32_t v = ps.ext_vel, vol = ps.ext_vol * ps.ext_vol * 10240 / (127 * 127);   /* (CC7 127: x2.5) */
+            g = (int32_t)(((int64_t)g * vol >> 12) * (2662 + 1434 * v * v / (127 * 127)) >> 12) * ps.ext_expr / 127;
+        }
+        for (i = 0; i < n; i++)
+            sing[i] = (int32_t)(((int64_t)sing[i] * g) >> 12);
+    }
     ps_hey(shout, n);
     ps_prost(shout, n);
     ps_claps(cl, cr, n);
