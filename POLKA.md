@@ -1,4 +1,4 @@
-# Polka-FM controls (v0.4)
+# Polka-FM controls (v0.5)
 
 Polka-FM turns the FM-1 into a four-piece polka band: **tuba, baritone horn, accordion (or trombone) and clarinet**,
 with a singer on the keys and a beer tent that claps along. No menus, no pages. Turn it on, pick a meter, press PLAY.
@@ -6,19 +6,22 @@ with a singer on the keys and a beer tent that claps along. No menus, no pages. 
 ## The start screen
 
 At power-on, and again after every song, the FM-1 shows an alpine picture: a chalet, a cow, a couple in
-Lederhosen and Dirndl under a purple sunset. The settings are kept from song to song.
+Lederhosen and Dirndl under a purple sunset. The village lives while nothing plays: the couple strolls to and fro,
+the cow wanders about (with the meter on its side), smoke puffs from the chimney and now and then a cloud drifts by
+behind the mountains. The settings are kept from song to song.
 
 | Control | What it does |
 | --- | --- |
 | **OCT− / OCT+** | The meter: **4/4** (the polka), **3/4** (waltz, Ländler), **6/8**. It is shown somewhere in the picture. Find it! |
 | **ALGORITHM** | A save slot, 1 to 5: the chalet's five windows. Lit = saved, the selected one twinkles. A saved slot loads as you select it. At power-on slot 1 loads if it is saved. |
 | **SAVE** | Saves meter, tempo, levels, volumes, reverb, key and harmony mode into the selected slot. A full slot needs SAVE **held** (1 s). Kept after power-off. |
-| **PLAY** | A 4-bar intro (three of them, taking turns), then the band (and the playing screen) |
+| **PLAY** | A 4-bar intro (five of them, taking turns), then the band (and the playing screen) |
+| **OP6, PIT, GLO, MONO, POLY** (black keys) | Pick the intro for the next PLAY: OP6 the vamp, PIT the stop hits, GLO the squeezebox, MONO the tuba walk, POLY the fanfare. The key glows softly; another one takes over, the same one again goes back to the intros in turn. Only before PLAY: while the band plays they are the singer's keys again. (The rightmost black key is kept free.) |
 | **HOME** held 3 s | Everything back to the start: tempo 120, levels, volumes, reverb 3, 4/4, B♭. The cow says "MUH!". The save slots are kept. |
 | **HOME + SAVE** held 3 s | The same, and all five save slots are emptied too |
 | **EDIT** | The harmony mode (below): a big beer glass with the mode's name shows over the picture while EDIT is held and for 2 s after; each press the next one |
 | Knobs, MASTER, GLO, ARP, LFO | As below; the sky shows what they set |
-| **The keys** | The singer (below), to try her out before the song |
+| **The keys** | The singer (below), to try her out before the song (not the five intro keys, nor the low F and F#) |
 
 ## Playing
 
@@ -35,18 +38,21 @@ Lederhosen and Dirndl under a purple sunset. The settings are kept from song to 
 
 | Control | What it does |
 | --- | --- |
-| **MASTER** (top left) | Volume of the whole band, or of the instrument GLO picked |
+| **MASTER** (top left) | Volume of the whole band, or of the instrument GLO picked (v0.5: the top of the knob is the old 60 %, about 9 dB quieter, the same curve) |
 | **GLO** | Picks what MASTER sets: ALL → tuba → baritone → accordion → clarinet → ALL. Held, or 4 s without touching MASTER: back to ALL. A thin line under the instrument's notes shows its volume. |
-| **SELECT** (top right) | Tempo, 100 to 140 BPM (starts at 120). In 6/8 the band plays a third faster, so a dotted quarter at 124 is 110. |
+| **SELECT** (top right) | Tempo, 80 to 140 BPM (starts at 120). In 6/8 the band plays a third faster, so a dotted quarter at 124 is 110. |
 | **PRESETS** (bottom left) | Reverb, 0 to 10: 0 dry, 1 a room, 2–6 a hall growing to a big hall (3, the start, is about v0.21's sound), 7–10 the big hall with echo, 10 "over the top of the mountain". The mountain in the lower left grows with it. |
 | **ARP** | **Speaker mode** on/off, for the FM-1's built-in speaker: the tuba and baritone louder against the others, the middle of the sound lifted, the bass heard through its harmonics (the speaker EQ's BASS+) and a gentle compression. Turn it off for headphones. ARP lights while it is on and a small cowbell shows on the top line; it is kept after power-off. (The FM-1 cannot tell when headphones are plugged in, so it is a switch. v0.31 had it on FX.) |
-| **The keys** | The **singer**: she sings the key you press on "aah", a little louder the higher the note and when she goes up, a little softer low and going down. Tap for a clean note; hold about half a second and a vibrato fades in; hold 1.5 s and she **yodels**: a hard flip up to the octave and back, ten flips a second at any tempo, "aah" below and a bright "ee/eh" on top, like a yell. While she sings, the keys light up with her notes and the clarinet and trombone play a little softer. She has one of the eight voices of her own; the band has the other seven. |
+| **The keys** | The **singer** (all but the low F and F♯): she sings the key you press on "aah", a little louder the higher the note and when she goes up, a little softer low and going down. Tap for a clean note; hold about half a second and a vibrato fades in; hold 1.5 s and she **yodels**: a hard flip up to the octave and back, ten flips a second at any tempo, "aah" below and a bright "ee/eh" on top, like a yell. While she sings, the keys light up with her notes and the clarinet and trombone play a little softer. She has one of the eight voices of her own; the band has the other seven. |
 | **FX** held | Every note yodels at once |
 | **LFO** | The beer tent **claps** along on the backbeat (4/4: 2 and 4; 3/4: 2 and 3; 6/8: 1 and 4), on/off. LFO lights while they clap; after 16 bars without claps it breathes as a reminder. |
 | **LFO** held 0.6 s | The crowd shouts **"Hey!"** on the next Hey beat (4/4 and 6/8: beat 4, 3/4: beat 1). The clarinet and accordion/trombone drop out for that beat; the tuba and baritone keep going. |
-| **EDIT** | The **harmony mode**, round through five, shown as a beer glass in the lower right corner (lands on the next bar line, kept in the save slots): **full mug with foam** the home key (major; over the IV the tunes stay in the key's scale, its flat 7th only as a quick passing note), **full mug, no foam** follow the chord (v0.31's sound), **empty glass upright** relative natural minor (G minor in B♭: i, iv, v), **on its side** relative melodic minor (i, iv, V7), **upside down** relative harmonic minor (i, iv, V7). In minor the chord knob gives i in the middle, iv to the right and V7 (or v) to the left, low and high as before. |
+| **EDIT** | The **harmony mode**, round through five, shown as a beer glass in the lower right corner (kept in the save slots). Click through them: the glass blinks the one picked, and 1.5 s after the last press it is taken; the band leads into it over the last two beats of a bar and it sounds from the bar line: **full mug with foam** the home key (major; over the IV the tunes stay in the key's scale, its flat 7th only as a quick passing note), **full mug, no foam** follow the chord (v0.31's sound), **empty glass upright** relative natural minor (G minor in B♭: i, iv, v), **on its side** relative melodic minor (i, iv, V7), **upside down** relative harmonic minor (i, iv, V7). In minor the chord knob gives i in the middle, iv to the right and V7 (or v) to the left, low and high as before. |
 | **HOME** | **Pleasure mode** on/off: the whole screen becomes a dancing pixel scene in time with the music, the next one each time, round through all nine (Schuhplattler, the arm-hook spin, couples dancing the polka, the Stammtisch, the lads under the table with a girl dancing on top, a cow conga, the tuba player's flying hat, a yodeler on his peak, a waitress with ten mugs). Every control keeps working. Press again for business mode. |
 | **ALGORITHM** (bottom right) | The chord, five places: **low IV, low V7, I (root), high IV, high V7**. Turning right also moves the tuba and baritone higher and the accordion (or trombone) lower. |
+| **Low F held** + ALGORITHM | **Hidden chords**: while the keyboard's lowest F is held, two more places show next to the I: **ii** to its right and **vi** to its left (in B♭: Cm, Gm). In minor: **III** and **VI** (in G minor: B♭, E♭). |
+| **Low F♯ held** + ALGORITHM | The same with **II7** to the right of the I and **VI7** to its left (in B♭: C7, G7). In minor: **II7** and **VII7** (in G minor: A7, F7). |
+| | Let go of the key and the hidden places go away. If one of them is playing, the band keeps playing it, and a thin line marks its place between the chords, with a little note above it (F♯'s chords) or below it (F's). A turn of the knob goes to the next place showing (from the right one: the I or the high IV; from the left one: the I or the low V7) and the line goes. The low F and F♯ make no sound and glow softly while the band plays. |
 | **OCT+** | A 2-bar **break** from the next bar line, going **up to the IV** (B♭ → E♭: the trio) |
 | **OCT−** | A bigger 2-bar break going **down to the V** (E♭ → B♭: back home), slowing down a little |
 | **OCT+ / OCT−** held 0.6 s | The same break without a key change |
@@ -62,12 +68,16 @@ follow it. Any of the twelve keys can come up this way.
 
 ## The intro and the breaks
 
-- **Intro** (4 bars, softer at first), three of them taking turns, one each PLAY; all end with everyone on the V7
-  and the clarinet's pickup run into bar 1:
+- **Intro** (4 bars, softer at first), five of them taking turns, one each PLAY (or the one picked on a black key
+  before PLAY); all end with everyone on the V7 and the clarinet's pickup run into bar 1:
   1. the vamp: tuba and baritone oom-pah on I and V7, the accordion joins and swells on the I;
   2. the stop hits: the whole band, BUM . BUM, on I, IV, I;
   3. the squeezebox: the accordion alone on I and IV, the brass's oom-pah joins on the V7 (with the trombone on
-     knob 3, or the accordion off: the vamp instead).
+     knob 3, or the accordion off: the vamp instead);
+  4. the tuba walk (v0.5): the tuba alone in walking eighths on I and V7, then the baritone's oom-pah and the
+     accordion's off-beat chords join it on the IV;
+  5. the fanfare (v0.5): the clarinet (or the baritone, an octave down, when the clarinet is off) plays a tune up the
+     chord, a leap and down again over the band's held chords on I, IV, I, the tuba on every "oom".
 - **Prost!** At the start of every break two beer mugs clink on the screen with "PROST!", and the crowd says it.
 - **Outro**: the last bar slows down by about a third, then the final chord is held (a fermata) and fades with the
   reverb.
@@ -155,6 +165,29 @@ held note or rest.
 - The keys light up with the notes of every instrument at level 4 or 5 (just for show), folded into F3 .. G5; while
   the singer sings, with her own keys instead.
 
+## The tunes and the turns (v0.5)
+
+- The soloist's tune is a **motif** of one or two bars, developed over a period of 8, 12 or 16 bars: repeated, moved
+  up or down the chord, answered (turned upside down), cut in half, given a new rhythm, and closed on an open or a home
+  note. Each motif comes twice (a strain and its repeat, as in a polka's A A B B); after every break a new one. In
+  minor the motifs fall and sigh, and the harmonic minor now and then runs down through its augmented second.
+- **Taking turns**: the melody instruments at their own top level (the clarinet at 5, knob 3 at 6 (the trombone
+  showboat), the baritone at 5) take turns when two or three of them are there: call and response in the first half
+  of a period, turns of two bars in the second, everyone on its last bar, and a fill only at a phrase's end by the
+  one who leads next. While one leads the others hold long tones (the baritone its oom-pah). The others, below their
+  top level, do their own thing as before.
+
+## What changed in v0.5 (bug fixes and pre-release additions)
+
+- Bug fixes: the installer's cow walks steadily (to 45 % while the FM-1 reads the firmware, then at an even pace by
+  the clock while it writes and restarts, trotting the last bit to 100 %); MASTER's top is the old 60 %.
+- The tunes as motifs, and the top-level soloists taking turns (above).
+- EDIT: click through the modes, taken 1.5 s after the last press, with a 2-beat lead-in.
+- Hidden chords on the low F and F♯.
+- Five intros; the black keys OP6 .. POLY pick one before PLAY.
+- Tempo down to 80 BPM.
+- The idle village on the start screen; the meter on the cow a little bigger.
+
 ## What changed in v0.41 (bug fixes)
 
 - The yodel: much faster (ten flips a second, at any tempo; it used to follow the beat), a hard jump up to the
@@ -232,7 +265,8 @@ held note or rest.
   B♭1 to F3.
 - Polyphony: tuba, baritone, clarinet and trombone are one voice each; the accordion plays at most three notes. The
   band shares seven of the FM-1's eight voices; the singer has the eighth.
-- `tests/polka_render.c`: plays the band on a computer through the firmware's own code and writes a WAV (checks: no
+- `tests/polka_render.c` (v0.5: f g h i in a script are the hidden chords, BPM=80 .. 140 in the environment the
+  tempo): plays the band on a computer through the firmware's own code and writes a WAV (checks: no
   clipping, at most 8 voices, the outro stops the band, nothing left hanging, every break lands in its key), in any
   meter and reverb.
 - `tests/polka_ui_test.c`: the whole firmware through the browser emulator's code (`web/emu`), played with the

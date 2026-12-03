@@ -297,7 +297,13 @@ int main(int argc, char **argv)
     press(B_EDIT, 80);
     press(B_EDIT, 80);
     press(B_EDIT, 80);                                  /* melodic minor */
-    run(1700);
+    run(600);
+    check(polka.hmode == HM_HOME && pui.hm_pend && pui.hm_cand == HM_MEL,
+          "playing: EDIT clicked through, not taken yet (v0.5)");
+    run(1100);
+    check(polka.hmode == HM_MEL && !pui.hm_pend, "playing: taken 1.5 s after the last press");
+    bars(2);
+    check(polka.mode == HM_MEL, ".. and sounding from a bar line, after its lead-in");
     shot("05-playing-volume-reverb");
     {   /* the five glasses */
         static const char *const N[PK_NHMODE] = {"10a-glass-home", "10b-glass-follow", "10c-glass-natural",
@@ -503,7 +509,7 @@ int main(int argc, char **argv)
     press(B_OCTUP, 80);                                 /* 6/8 */
     check(polka.meter == M_68, "6/8");
     press(B_PLAY, 80);
-    check(polka.intro == 2u && polka.intro_next == 0u, "the third PLAY: the third intro, then round again");
+    check(polka.intro == 2u && polka.intro_next == 3u, "the third PLAY: the third intro (v0.5: five in turn)");
     while (polka.sec == PK_INTRO)
         run(10);
     bars(4);
@@ -515,6 +521,79 @@ int main(int argc, char **argv)
     for (t = 0; t < 15000u && song.playing; t += 10u)
         run(10);
     run(1500);
+    /* v0.5: an intro picked on the black keys before PLAY (OP6 PIT GLO MONO POLY: keys 13 15 17 20 22) */
+    web_keys(1u << 20);                                 /* MONO: the tuba walk */
+    run(100);
+    check(polka.intro_pick == 4u && !ps.keys, "MONO before PLAY: intro 4 picked, the singer silent");
+    check(web_dim_keys() >> 20 & 1u, ".. and its key glows softly");
+    web_keys(0);
+    run(60);
+    web_keys(1u << 22);                                 /* POLY takes over */
+    run(100);
+    web_keys(0);
+    run(60);
+    check(polka.intro_pick == 5u, "POLY takes over: the fanfare");
+    shot("12-start-intro-picked");
+    press(B_PLAY, 80);
+    check(polka.intro == 4u && polka.intro_pick == 0u && polka.intro_next == 3u,
+          "PLAY: the fanfare, the intros in turn kept where they were");
+    while (polka.sec == PK_INTRO)
+        run(10);
+    web_keys(1u << 20);
+    run(100);
+    check(ps.note == 73, "playing: MONO is a key of the singer's again");
+    web_keys(0);
+    run(300);
+    /* v0.5: the hidden chords: the low F held, the knob finds ii and vi next to the I */
+    check(web_dim_keys() & 3u, "playing: the low F and F# glow softly");
+    web_keys(1u << 0);
+    run(100);
+    check(ps.note < 0 || ps.note != 53, "the low F: no singer");
+    turn(EN_ALGO, 1);
+    check(pui.dial == 3, "low F held, the knob right of the I: ii");
+    run(200);
+    shot("13-playing-hidden-F");
+    bars(2);
+    check(polka.pos == 3 && polka.cur.fn == FN_X2, ".. the band plays it");
+    web_keys(0);
+    run(200);
+    check(pui.hidden_shown == 0u && polka.pos == 3, "let go: the band keeps the ii, the screen marks it");
+    shot("14-playing-hidden-marker");
+    turn(EN_ALGO, 1);
+    check(pui.dial == 1, "a turn right from there: the high IV");
+    web_keys(1u << 1);                                  /* the low F#: II7 and VI7 */
+    run(100);
+    turn(EN_ALGO, -2);
+    check(pui.dial == 0, "low F# held: back to the I");
+    turn(EN_ALGO, -1);
+    check(pui.dial == -4, ".. left of it the VI7");
+    run(200);
+    shot("15-playing-hidden-Fsharp");
+    bars(2);
+    check(polka.pos == -4 && polka.cur.fn == FN_X6D, ".. the band plays it");
+    web_keys(0);
+    run(200);
+    shot("16-playing-hidden-marker-sharp");
+    turn(EN_ALGO, 1);
+    check(pui.dial == 0, "let go, a turn right: the I");
+    press(B_PLAY, 80);
+    for (t = 0; t < 15000u && song.playing; t += 10u)
+        run(10);
+    run(1500);
+    /* v0.5: the idle village: the cow and the couple move on the start screen */
+    {
+        int32_t cx = pui_vil.cow_x, px = pui_vil.ppl_x, moved = 0;
+        for (t = 0; t < 30000u && !moved; t += 100u) {
+            run(100);
+            moved = pui_vil.cow_x != cx || pui_vil.ppl_x != px;
+        }
+        check(moved, "the start screen: the village lives (the cow, the couple)");
+        run(4000);
+        shot("17-start-village");
+    }
+    /* v0.5: the tempo down to 80 */
+    turn(EN_SELECT, -80);
+    check(polka.bpm == 80, "SELECT: down to 80 BPM");
     if (wav) {
         fseek(wav, 0, SEEK_SET);
         wav_hdr(wav, wav_frames);

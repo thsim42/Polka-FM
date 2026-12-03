@@ -11,6 +11,9 @@ a couple in Lederhosen and Dirndl), drawn here as 120 x 120 pixel art that the F
 
 The parts the firmware draws over the picture (polka_ui.c) are #defines: the chalet's windows (the save slots), the
 cow's patch where its spots spell the meter, the bubble, the strip of sky for messages. All in picture pixels.
+
+v0.5, the idle village: the header's picture is the background alone (no cow, no couple, no smoke); the cow and the
+couple are sprites (two frames each: walking), which the firmware moves about, with the smoke and a cloud, over it.
 """
 import sys
 from pathlib import Path
@@ -53,8 +56,9 @@ SMOKE_X, SMOKE_Y = 47, 38
 TEXT_X, TEXT_Y = 84, 108  # the corner of plain grass for the signature ("Polka FM", polka_ui.c)
 
 
-def cow(im, x, y):
-    """the cow, its body's top left at (x, y): a white body (its spots are the firmware's: the meter), head to the right"""
+def cow(im, x, y, frame=0):
+    """the cow, its body's top left at (x, y): a white body (its spots are the firmware's: the meter), head to the right;
+    frame 1: a step (the legs nearer each other)"""
     d = ImageDraw.Draw(im)
     P = PAL
 
@@ -67,7 +71,7 @@ def cow(im, x, y):
     rect(x + 26, y + 1, 1, 10, "white")
     rect(x - 2, y + 2, 1, 6, "black")                           # the tail
     rect(x - 3, y + 8, 2, 2, "black")
-    for lx in (x + 1, x + 5, x + 19, x + 23):                   # the legs
+    for lx in ((x + 1, x + 5, x + 19, x + 23) if not frame else (x + 2, x + 4, x + 20, x + 22)):   # the legs
         rect(lx, y + 12, 2, 6, "white")
         rect(lx, y + 17, 2, 1, "black")
     rect(x + 11, y + 12, 5, 2, "pink")                          # the udder
@@ -88,7 +92,8 @@ def cow(im, x, y):
 
 
 
-def draw():
+def draw(scene=True):
+    """the picture; scene False: the background alone (the firmware's: it draws the cow, the couple and the smoke)"""
     im = Image.new("RGB", (W, H), PAL["sky0"])
     d = ImageDraw.Draw(im)
     P = PAL
@@ -192,9 +197,24 @@ def draw():
     rect(cx + 37, cy - 19, 5, 1, "wood_d")
     rect(cx - 1, cy + 34, cw + 2, 2, "wood_d")                  # the foundation
 
-    cow(im, COW_X, COW_Y)
+    if scene:
+        cow(im, COW_X, COW_Y)
+        couple(im, 58, 96)
+        for k, (sx, sy) in enumerate([(SMOKE_X, SMOKE_Y), (SMOKE_X + 2, SMOKE_Y - 4), (SMOKE_X + 5, SMOKE_Y - 8)]):
+            rect(sx, sy, 3 - (k == 0), 2, "smoke")
+    return im
 
-    # the couple, hand in hand in front of the chalet: Lederhosen and Dirndl
+
+def couple(im, x, y, frame=0):
+    """the couple, hand in hand: Lederhosen and Dirndl, the man's top left at (x, y), she 8 px to his right; frame 1:
+    a step (the legs nearer each other)"""
+    d = ImageDraw.Draw(im)
+    P = PAL
+
+    def rect(x, y, w, h, c):
+        if w > 0 and h > 0:
+            d.rectangle([x, y, x + w - 1, y + h - 1], fill=P[c])
+
     def man(x, y):
         rect(x, y, 5, 2, "hat")                                 # the hat and its feather
         rect(x + 1, y - 1, 3, 1, "hat")
@@ -205,12 +225,10 @@ def draw():
         rect(x + 3, y + 5, 1, 5, "leder")
         rect(x + 1, y + 7, 3, 1, "leder")
         rect(x, y + 10, 5, 4, "leder")                          # the Lederhosen
-        rect(x, y + 14, 2, 3, "skin")
-        rect(x + 3, y + 14, 2, 3, "skin")
-        rect(x, y + 16, 2, 1, "white")                          # socks
-        rect(x + 3, y + 16, 2, 1, "white")
-        rect(x, y + 17, 2, 1, "black")
-        rect(x + 3, y + 17, 2, 1, "black")
+        for lx in ((x, x + 3) if not frame else (x + 1, x + 2)):
+            rect(lx, y + 14, 2, 3, "skin")
+            rect(lx, y + 16, 2, 1, "white")                     # socks
+            rect(lx, y + 17, 2, 1, "black")
         rect(x + 5, y + 6, 1, 3, "shirt")                       # the arm to her
 
     def woman(x, y):
@@ -221,19 +239,13 @@ def draw():
         rect(x, y + 7, 5, 2, "dirndl")                          # the bodice
         rect(x - 1, y + 9, 7, 6, "dirndl")                      # the skirt
         rect(x + 1, y + 9, 3, 5, "apron")
-        rect(x + 1, y + 15, 1, 2, "skin")
-        rect(x + 3, y + 15, 1, 2, "skin")
-        rect(x + 1, y + 17, 1, 1, "black")
-        rect(x + 3, y + 17, 1, 1, "black")
+        for lx in ((x + 1, x + 3) if not frame else (x + 2, x + 2)):
+            rect(lx, y + 15, 1, 2, "skin")
+            rect(lx, y + 17, 1, 1, "black")
         rect(x - 1, y + 6, 1, 3, "shirt")                       # the arm to him
 
-    man(58, 96)
-    woman(66, 96)
-
-    # the smoke (the firmware puffs it)
-    for k, (sx, sy) in enumerate([(SMOKE_X, SMOKE_Y), (SMOKE_X + 2, SMOKE_Y - 4), (SMOKE_X + 5, SMOKE_Y - 8)]):
-        rect(sx, sy, 3 - (k == 0), 2, "smoke")
-    return im
+    man(x, y)
+    woman(x + 8, y)
 
 
 # the meter on the cow: 3 x 5 digits, the slash between
@@ -260,6 +272,32 @@ def rgb565(c):
     return ((r & 0xF8) << 8) | ((g & 0xFC) << 3) | (b >> 3)
 
 
+# the sprites (v0.5): (name, w, h, the drawing at its origin); the box's top left in picture pixels is the drawing's
+# origin minus (ox, oy)
+COW_OX, COW_OY, COW_SW, COW_SH = 3, 5, 39, 23    # the cow's sprite: its body at (3, 5)
+PPL_OX, PPL_OY, PPL_SW, PPL_SH = 1, 2, 15, 20    # the couple's: the man at (1, 2)
+
+
+def sprite(kind, frame):
+    im = Image.new("RGBA", (COW_SW, COW_SH) if kind == "cow" else (PPL_SW, PPL_SH), (0, 0, 0, 0))
+    if kind == "cow":
+        cow(im, COW_OX, COW_OY, frame)
+    else:
+        couple(im, PPL_OX, PPL_OY, frame)
+    return im
+
+
+def sprite_bytes(im, idx):
+    """palette indices, 255 transparent"""
+    w, h = im.size
+    out = []
+    for y in range(h):
+        for x in range(w):
+            r, g, b, a = im.getpixel((x, y))
+            out.append(idx[(r, g, b)] if a else 255)
+    return out
+
+
 def header(im):
     idx = {PAL[n]: i for i, n in enumerate(NAMES)}
     px = [idx[im.getpixel((x, y))] for y in range(H) for x in range(W)]
@@ -277,7 +315,8 @@ def header(im):
     L = ["/* generated by tools/gen_polka_art.py: Polka-FM's start screen, 120 x 120, shown at 2x */",
          f"#define POLKA_ART_W {W}", f"#define POLKA_ART_H {H}"]
     for k in ("SKY_STRIP", "WIN_X0", "WIN_Y", "WIN_W", "WIN_H", "WIN_STEP", "COW_X", "COW_Y", "SPOT_X", "SPOT_Y",
-              "BUBBLE_X", "BUBBLE_Y", "SMOKE_X", "SMOKE_Y", "TEXT_X", "TEXT_Y"):
+              "BUBBLE_X", "BUBBLE_Y", "SMOKE_X", "SMOKE_Y", "TEXT_X", "TEXT_Y", "COW_OX", "COW_OY", "COW_SW", "COW_SH",
+              "PPL_OX", "PPL_OY", "PPL_SW", "PPL_SH"):
         L.append(f"#define POLKA_ART_{k} {globals()[k]}")
     for n in ("sky0", "win", "lit", "white", "black", "wood_d", "smoke", "sky1", "grass", "snow"):
         L.append(f"#define POLKA_ART_{n.upper()} 0x{rgb565(PAL[n]):04X}u")
@@ -287,6 +326,20 @@ def header(im):
     for k in range(0, len(runs), 24):
         L.append("    " + ", ".join(str(b) for b in runs[k:k + 24]) + ",")
     L.append("};")
+    # the palette indices the village needs: the sky's (a cloud goes behind the mountains), the smoke's, the cloud's
+    sky = [idx[PAL[n]] for n in ("sky0", "sky1", "sky2", "sky3", "sky4", "sky5", "sun")]
+    L.append("#define POLKA_ART_SKYMASK 0x%08Xu" % sum(1 << i for i in set(sky)))
+    for n in ("smoke", "snow", "white", "black"):
+        L.append(f"#define POLKA_ART_I_{n.upper()} {idx[PAL[n]]}u")
+    for kind, name in (("cow", "COW"), ("ppl", "PPL")):
+        data = sprite_bytes(sprite(kind, 0), idx) + sprite_bytes(sprite(kind, 1), idx)
+        L.append(f"static const uint8_t POLKA_ART_{name}[2][{len(data) // 2}] = {{{{")
+        half = len(data) // 2
+        for f in range(2):
+            d = data[f * half:(f + 1) * half]
+            for k in range(0, len(d), 32):
+                L.append("    " + ", ".join(str(b) for b in d[k:k + 32]) + ",")
+            L.append("}, {" if f == 0 else "}};")
     return "\n".join(L) + "\n", len(runs)
 
 
@@ -338,7 +391,7 @@ def main(argv):
         p = preview(im, meter, slots)
         p.resize((W * scale, H * scale), Image.NEAREST).save(out)
         return
-    text, n = header(im)
+    text, n = header(draw(scene=False))
     Path(argv[0]).write_text(text)
     print(f"polka art: {W} x {H}, {len(NAMES)} colours, {n} B of runs -> {argv[0]}")
 
