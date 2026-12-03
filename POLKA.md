@@ -1,4 +1,4 @@
-# Polka-FM controls (v0.5)
+# Polka-FM controls (v0.6, release candidate)
 
 Polka-FM turns the FM-1 into a four-piece polka band: **tuba, baritone horn, accordion (or trombone) and clarinet**,
 with a singer on the keys and a beer tent that claps along. No menus, no pages. Turn it on, pick a meter, press PLAY.
@@ -8,20 +8,57 @@ with a singer on the keys and a beer tent that claps along. No menus, no pages. 
 At power-on, and again after every song, the FM-1 shows an alpine picture: a chalet, a cow, a couple in
 Lederhosen and Dirndl under a purple sunset. The village lives while nothing plays: the couple strolls to and fro,
 the cow wanders about (with the meter on its side), smoke puffs from the chimney and now and then a cloud drifts by
-behind the mountains. The settings are kept from song to song.
+behind the mountains. The settings are kept from song to song. Under the cow stand five beer bottles: the songs you
+kept (below).
 
 | Control | What it does |
 | --- | --- |
 | **OCT− / OCT+** | The meter: **4/4** (the polka), **3/4** (waltz, Ländler), **6/8**. It is shown somewhere in the picture. Find it! |
 | **ALGORITHM** | A save slot, 1 to 5: the chalet's five windows. Lit = saved, the selected one twinkles. A saved slot loads as you select it. At power-on slot 1 loads if it is saved. |
 | **SAVE** | Saves meter, tempo, levels, volumes, reverb, key and harmony mode into the selected slot. A full slot needs SAVE **held** (1 s). Kept after power-off. |
-| **PLAY** | A 4-bar intro (five of them, taking turns), then the band (and the playing screen) |
+| **PLAY** | A 4-bar intro (five of them, taking turns), then the band (and the playing screen). With the bottles open and a full one picked: that song again (below). |
+| **REC** | Opens the **beer bottles** (TimeWarp, below); again: the song you just played goes into the bottle picked |
 | **OP6, PIT, GLO, MONO, POLY** (black keys) | Pick the intro for the next PLAY: OP6 the vamp, PIT the stop hits, GLO the squeezebox, MONO the tuba walk, POLY the fanfare. The key glows softly; another one takes over, the same one again goes back to the intros in turn. Only before PLAY: while the band plays they are the singer's keys again. (The rightmost black key is kept free.) |
+| **HOME** | With the bottles open: closes them |
 | **HOME** held 3 s | Everything back to the start: tempo 120, levels, volumes, reverb 3, 4/4, B♭. The cow says "MUH!". The save slots are kept. |
-| **HOME + SAVE** held 3 s | The same, and all five save slots are emptied too |
+| **HOME + SAVE** held 3 s | The same, and all five save slots are emptied too (the beer bottles are kept) |
 | **EDIT** | The harmony mode (below): a big beer glass with the mode's name shows over the picture while EDIT is held and for 2 s after; each press the next one |
 | Knobs, MASTER, GLO, ARP, LFO | As below; the sky shows what they set |
 | **The keys** | The singer (below), to try her out before the song (not the five intro keys, nor the low F and F#) |
+
+## The beer bottles: TimeWarp (v0.6)
+
+Played a song you liked? Keep it. While the band plays, the FM-1 quietly writes down everything you do: every knob,
+every button, the chord changes, the tempo, the volumes, the singer's keys and an external keyboard's notes, each to
+the millisecond, and the dice the band rolled at PLAY. Nothing is recorded as sound, so it costs almost nothing.
+
+| Control (start screen) | What it does |
+| --- | --- |
+| **REC** | The bottles open (REC lights). The first empty one is picked if there is a new song to keep. |
+| **ALGORITHM** | While they are open: picks a bottle (a white line under it); the sky says what is in it |
+| **REC** again | Keeps the song you just played in the bottle picked. A full bottle needs REC **held** (1 s), as SAVE does. |
+| **PLAY** | On a full bottle: the song again, note for note, exactly as you played it. The knobs and buttons are the song's while it plays (the screen shows them moving); PLAY stops it. |
+| **HOME** | Closes the bottles (they close by themselves after 20 s, or when a song starts) |
+
+Full bottles are saved songs, empty ones are free. They are kept after power-off. The song you just played stays
+ready to keep until the next song starts; a bottle's song played again becomes "the last song" too, so it can go into
+another bottle. A bottle holds a few thousand of your moves, enough for a long, busy song; if one ever fills up, the
+song is kept up to there and plays its outro at that point. The settings stay in the chalet's windows as before.
+
+## The external keyboard (v0.6)
+
+A MIDI keyboard on the FM-1's TRS MIDI IN (a 5-pin DIN to TRS cable; if nothing arrives, try the other cable type)
+plays along. The channel picks who you are:
+
+| MIDI channel | Plays | Notes |
+| --- | --- | --- |
+| **1** (most keyboards' default) | **the singer** | Two notes at once (the second voice comes from the band's). The bender bends her up to 2 semitones, the modulation lever adds vibrato, the sustain pedal holds her notes, and a held note yodels as on the FM-1's own keys. The **Data Entry slider** (CC7) sets her volume, CC11 her expression; the velocity makes her a little louder or softer. She is louder than on the FM-1's keys, so she can lead. |
+| **2** | the tuba | While you play, the band's own player steps back and comes back a bar or two after your last note. The slider (CC7) sets that instrument's volume, as MASTER does with GLO. |
+| **3** | the baritone | (the same) |
+| **4** | the accordion or the trombone (knob 3) | (the same) |
+| **5** | the clarinet | (the same) |
+
+Other channels are not heard. TimeWarp keeps what you play on the keyboard with the song.
 
 ## Playing
 
@@ -43,7 +80,7 @@ behind the mountains. The settings are kept from song to song.
 | **SELECT** (top right) | Tempo, 80 to 140 BPM (starts at 120). In 6/8 the band plays a third faster, so a dotted quarter at 124 is 110. |
 | **PRESETS** (bottom left) | Reverb, 0 to 10: 0 dry, 1 a room, 2–6 a hall growing to a big hall (3, the start, is about v0.21's sound), 7–10 the big hall with echo, 10 "over the top of the mountain". The mountain in the lower left grows with it. |
 | **ARP** | **Speaker mode** on/off, for the FM-1's built-in speaker: the tuba and baritone louder against the others, the middle of the sound lifted, the bass heard through its harmonics (the speaker EQ's BASS+) and a gentle compression. Turn it off for headphones. ARP lights while it is on and a small cowbell shows on the top line; it is kept after power-off. (The FM-1 cannot tell when headphones are plugged in, so it is a switch. v0.31 had it on FX.) |
-| **The keys** | The **singer** (all but the low F and F♯): she sings the key you press on "aah", a little louder the higher the note and when she goes up, a little softer low and going down. Tap for a clean note; hold about half a second and a vibrato fades in; hold 1.5 s and she **yodels**: a hard flip up to the octave and back, ten flips a second at any tempo, "aah" below and a bright "ee/eh" on top, like a yell. While she sings, the keys light up with her notes and the clarinet and trombone play a little softer. She has one of the eight voices of her own; the band has the other seven. |
+| **The keys** | The **singer** (all but the low F and F♯): she sings the key you press on "aah", a little louder the higher the note and when she goes up, a little softer low and going down. Tap for a clean note; hold about half a second and a vibrato fades in; hold 1.5 s and she **yodels**: a hard flip up to the octave and back, ten flips a second at any tempo, "aah" below and a bright "ee/eh" on top, like a yell. While she sings, the keys light up with her notes and the clarinet and trombone play a little softer. She has one of the eight voices of her own; the band has the other seven (an external keyboard's second note borrows one). |
 | **FX** held | Every note yodels at once |
 | **LFO** | The beer tent **claps** along on the backbeat (4/4: 2 and 4; 3/4: 2 and 3; 6/8: 1 and 4), on/off. LFO lights while they clap; after 16 bars without claps it breathes as a reminder. |
 | **LFO** held 0.6 s | The crowd shouts **"Hey!"** on the next Hey beat (4/4 and 6/8: beat 4, 3/4: beat 1). The clarinet and accordion/trombone drop out for that beat; the tuba and baritone keep going. |
@@ -137,7 +174,20 @@ Knob 3 (v0.4):
 
 The clarinet's **virtuoso** level plays runs of 2 to 4 bars in eighths and sixteenths (scales, arpeggios, turns,
 trills) every other phrase. They follow the chord changes, always end on a chord tone, and are followed by a short
-held note or rest.
+held note or rest. v0.6: now and then a sixteenth splits into two 32nds (a chromatic passing note, a scale step or a
+neighbour), a run starts with a chromatic pickup in 32nds and ends with a chromatic slide home, and the beats are a
+little accented, so the runs sound played rather than typed.
+
+**The trombone** (v0.6): four or more quick notes going one way are now and then one slow slide from the first to
+the last, getting louder as it goes ("we don't play ze Jazz in here"); the root sometimes slides up to the 4th or
+5th; and on a chord change it now and then plays the new chord's low V and slides up into its root on the bar line.
+
+**The 2nd voices** (v0.6: the baritone, the accordion, the trombone) keep their full line but steer round the tricky
+notes (a 2nd or 7th against the tune, a non-chord tone that rests, the 6th under the tune's root at a phrase end):
+they hold the note before, take the nearest good note, now and then go a third or sixth above the tune within
+their own range, or breathe. **The leading tone** (A over F7 going to B♭) resolves up to the root or down to the
+fifth, or the line leaves it a step early, instead of leaping to the new third. Over the I chord the key's 4th no
+longer stands out on the beats.
 
 ## Screen
 
@@ -155,8 +205,9 @@ held note or rest.
 
 ## Lights
 
-- In the dark, every button that does something glows faintly (the start screen: PLAY, OCT−, OCT+, SAVE, GLO, ARP,
-  EDIT, LFO, FX, HOME; playing: OCT−, OCT+, SEL, GLO, ARP, EDIT, LFO, FX, HOME). The special lights shine brighter on
+- In the dark, every button that does something glows (v0.6: about 10 % of a lit LED, readable in a dark Bierstube;
+  the start screen: PLAY, OCT−, OCT+, SAVE, REC, GLO, ARP, EDIT, LFO, FX, HOME; playing: OCT−, OCT+, SEL, GLO, ARP,
+  EDIT, LFO, FX, HOME). REC lights while the beer bottles are open. The special lights shine brighter on
   top: SEL breathing while it can change the key, an OCT lit for its break, GLO lit while an instrument has MASTER,
   SAVE breathing while it must be held, ARP lit in speaker mode, LFO lit while the crowd claps (breathing after 16
   bars without), FX lit while held, HOME lit while held (start screen) or in pleasure mode. Each LED has one colour,
@@ -176,6 +227,21 @@ held note or rest.
   of a period, turns of two bars in the second, everyone on its last bar, and a fill only at a phrase's end by the
   one who leads next. While one leads the others hold long tones (the baritone its oom-pah). The others, below their
   top level, do their own thing as before.
+
+## What changed in v0.6 (release candidate)
+
+- **TimeWarp**: REC keeps the song you just played in one of five beer bottles under the cow; PLAY on a full bottle
+  plays it again, note for note. The "Polka FM" signature moved up into the purple sky.
+- **External MIDI keyboard** on TRS MIDI IN: channel 1 the singer (two notes, bender, vibrato, pedal, yodel,
+  Data Entry slider for her volume), channels 2 to 5 take over tuba, baritone, accordion/trombone, clarinet.
+- **"Hey!" and "Prost!" recorded**: real shouts (Thomas's own takes), a small crowd of them, instead of the
+  synthesised voices.
+- **New instrument sounds**: a tuba with more "ooph", a brighter baritone, a warmer trombone, a hollow, woody clarinet
+  with breath, and an accordion that swells ("Wa-AAH-ah") on three wet reeds and plays legato, breathing only where
+  the bellows turn.
+- **Livelier music**: the clarinet's runs with 32nds and chromatic notes, trombone slides with a crescendo, 2nd
+  voices that steer round tricky notes, the leading tone resolving, a softer 4th over the I (all meters).
+- The buttons' glow about three times brighter (~10 %).
 
 ## What changed in v0.5 (bug fixes and pre-release additions)
 
@@ -215,8 +281,8 @@ held note or rest.
 - Reverb 7 and 8: the hall drops back to a moderate room so the echoes stay clear; 9 and 10 build it up again.
 - The screen: the beat light next to the mountain, the side chords a little higher, the beer glass in the corner.
 - The installer page: the version in the title, the small print under the Install button.
-- The sounds besides the band (the singer, "Hey!", "Prost!", the claps) are made by the FM-1 itself: it has no way to
-  play recordings, so "Prost!" and "Hey!" are synthesised voices.
+- The sounds besides the band (the singer, "Hey!", "Prost!", the claps) are made by the FM-1 itself: "Prost!" and
+  "Hey!" were synthesised voices (v0.6: recorded ones).
 
 ## What changed in v0.31 (bug fixes and adjustments)
 
@@ -255,10 +321,14 @@ held note or rest.
   the band writes every step the moment it starts.
 - `firmware/src/polka_ui.c`: the controls, screens and LEDs (replaces Felucca's UI when `POLKA_FM=1`, the default;
   `POLKA_FM=0` builds plain Felucca). The save slots live in project slot 1's flash, which Polka-FM does not use
-  otherwise.
+  otherwise; the beer bottles in project slots 2 to 4 and the two user preset banks (v0.6).
+- `firmware/src/polka_tw.c` (v0.6): TimeWarp. Each audio block, before the band plays it, the controls as the band
+  sees them are compared with the last ones and the changes logged (a few bytes each); replayed block for block with
+  the same random seed, the band plays the same notes. The log lives in project slot 2's RAM cache.
 - `tools/gen_polka_art.py`: the start screen's picture (120 x 120 pixel art, shown at 2x; also the installer page's).
 - `firmware/src/polka_sound.c`: the singer, the claps, "Hey!" and "Prost!" (the VOICE engine's formant voice and
-  filtered noise), added to the mix after the band.
+  filtered noise; v0.6: the shouts recorded, 4-bit ADPCM from `tools/gen_polka_shouts.py` and `assets/polka-shouts/`,
+  their level one define, `PS_REC_G`), the external keyboard (`polka_midi`), added to the mix after the band.
 - `firmware/src/polka_scenes.c`: pleasure mode's scenes.
 - `tools/gen_fm6_patches.py` (`POLKA`): the five FM patches (with the trombone). The tuba is a round, punchy bass (a soft puff at the
   attack, then a warm body with the low harmonics a small speaker needs to imply the bass) and plays roughly from
@@ -270,5 +340,6 @@ held note or rest.
   clipping, at most 8 voices, the outro stops the band, nothing left hanging, every break lands in its key), in any
   meter and reverb.
 - `tests/polka_ui_test.c`: the whole firmware through the browser emulator's code (`web/emu`), played with the
-  panel's gestures: the start screen, the slots in flash, the breaks, SEL, MASTER per instrument, the LEDs; it can
+  panel's gestures: the start screen, the slots in flash, the breaks, SEL, MASTER per instrument, the LEDs, the
+  external keyboard and TimeWarp (a song kept in a bottle and played again must hash the same, step for step); it can
   write the session's sound and screenshots.

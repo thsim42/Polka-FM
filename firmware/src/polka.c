@@ -47,7 +47,7 @@
  * plays at most 3 notes: 6 at most, the release tails in the 2 left. polka.on is 0 until polka_ui.c turns the band
  * on: the host tests and Felucca's own sequencer behave as before. */
 
-#define POLKA_VERSION "0.5"              /* (the installer page shows it: .github/workflows/build.yml) */
+#define POLKA_VERSION "0.6"              /* (the installer page shows it: .github/workflows/build.yml) */
 
 enum { PK_CLAR, PK_ACC, PK_HORN, PK_TUBA };
 enum { PK_IDLE, PK_INTRO, PK_SONG, PK_OUTRO, PK_BREAK };

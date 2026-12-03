@@ -9,7 +9,10 @@
  *   SAVE                     the settings into the selected slot; a full one needs SAVE held (1 s)
  *   HOME held 3 s            every setting back to its default (tempo, levels, volumes, reverb, meter, B-flat); the
  *                            slots are kept. HOME and SAVE held 3 s: the slots are emptied too (v0.31)
- *   PLAY                     a 4-bar intro, then the band, and the playing screen
+ *   PLAY                     a 4-bar intro, then the band, and the playing screen; X: the bottles open and a full
+ *                            one picked: its song again, note for note (polka_tw.c), PLAY stops it
+ *   REC                      X: TimeWarp's five beer bottles open (under the cow; ALGORITHM picks one, HOME or 20 s
+ *                            closes them); REC again: the song just played into the one picked (a full one: held 1 s)
  *   OP6 PIT GLO MONO POLY    (black keys, v0.5) pick one of the five intros for PLAY (pui_intro_keys)
  *   (nothing pressed)        the idle village: the couple strolls, the cow wanders, smoke, a cloud (v0.5)
  * Playing:
