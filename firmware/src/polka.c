@@ -2095,7 +2095,7 @@ static int pk_ending_event(pk_ev_t *e, uint32_t ins, uint32_t lvl, uint32_t bar,
 /* the step of instrument ins at step s of bar `bar` of the section */
 static pk_ev_t polka_event(uint32_t ins, uint32_t bar, uint32_t s)
 {
-    pk_ev_t e = {0, {0, 0, 0}, ST_REST, 0, 0, 0};
+    pk_ev_t e = {0, {0, 0, 0}, ST_REST, 0, 0, 0, 0};
     uint32_t lvl = polka.level[ins], cell;
     if (!lvl || polka.sec == PK_IDLE)
         return e;

@@ -1,9 +1,9 @@
 /* SPDX-License-Identifier: GPL-3.0-only
  * Polka-FM: the sounds besides the band's four parts (v0.4), added to the mix after the parts and before the reverb
  * (fx.c mix_block calls polka_extra each block while the band is on): the singer on the keys ("Maedchen"), the beer
- * tent's claps and its "Hey!", and a "Prost!" on each break. All synthesised: the voices with the VOICE engine's
- * formant voice (eng_formant.c formant_render, Klatt's resonators, on parameters of their own), the claps and the
- * consonants from noise. Included at the end of polka.c (the audio ISR runs it; polka_ui.c sets the requests).
+ * tent's claps and its "Hey!", and a "Prost!" on each break. The singer synthesised with the VOICE engine's formant
+ * voice (eng_formant.c formant_render, Klatt's resonators, on parameters of their own), the claps from noise; X: the
+ * "Hey!" and the "Prost!" recorded (Thomas's own takes, a crowd of copies). Included at the end of polka.c (the audio ISR runs it; polka_ui.c sets the requests).
  *
  * The singer: one voice (the band's parts share the other 7 of the 8: polka_band sets voice_budget). The keys play it
  * (F3 .. G5 as the keys are; v0.5: not the lowest F and F#, the hidden chords' keys, nor, before PLAY, the intro keys), the last key pressed sounds; a key let go with others held goes back to the highest
@@ -33,6 +33,12 @@ enum { PS_A = 0, PS_E = 32, PS_I = 64, PS_O = 96, PS_U = 127 };   /* the formant
 #define PS_DIR 4                          /* a note reached rising +2 dB, falling -2 dB (0.5 dB steps); the height
                                            * +-4 dB over the keys (0.3 dB a semitone from the middle, F#4) */
 
+typedef struct {                          /* X: one copy of a recorded shout: where it reads, its ADPCM decoder */
+    uint32_t ph;                          /* the position, Q16 samples of the take */
+    uint32_t pos;                         /* the next sample to decode */
+    int32_t pred, idx;
+    int16_t s0, s1;                       /* the samples either side of ph */
+} ps_copy_t;
 static track_t ps_trk;                    /* the formant engine's parameters for each call (only p[] is read) */
 static struct {
     /* the singer */
@@ -57,16 +63,10 @@ static struct {
     int32_t clap_t0[5], clap_env[5], clap_amp[5];
     fres_t clap_r;
     int32_t cl[2], cr[2];
-    /* the "Hey!" */
-    volatile uint8_t hey_go;
-    uint32_t hey_t;
-    voice_t hv[PS_HEY_N];
-    /* the "Prost!" */
-    volatile uint8_t prost_go;
-    uint32_t prost_t;
-    voice_t pv[PS_PROST_N];
-    fres_t nr;                            /* the consonants' noise colour */
-    int32_t n1, n2, nlp;
+    /* the "Hey!" and the "Prost!" (X: recorded): samples since each started (0 none), its copies */
+    volatile uint8_t hey_go, prost_go;
+    uint32_t hey_t, prost_t;
+    ps_copy_t hc[PS_HEY_N], pc[PS_PROST_N];
     uint32_t nz;                          /* noise */
 } ps = {.note = -1, .last = -1, .gain = 4096, .gain_to = 4096, .nz = 0x13579BDFu};
 
@@ -265,90 +265,98 @@ static void ps_claps(int32_t *l, int32_t *r, uint32_t n)
     }
 }
 
-/* the crowd's "Hey!": three men shouting (h - e - y), a little apart, the pitch up and then falling off */
+/* X: the crowd's "Hey!" and "Prost!", recorded (Thomas's takes, tools/gen_polka_shouts.py: 4-bit IMA ADPCM at
+ * 22,050 Hz, ~14.5 KB). A crowd from one take: the "Hey!" three times, the "Prost!" twice, each copy a little apart
+ * (0, 11, 23 ms) and pitched a semitone down or up, read at its own speed with linear steps between samples. Its
+ * level: PS_REC_G (Thomas: +16 dB; +12 dB, 21800, the fallback if it is over the top) */
+#include "polka_shouts.h"
+#ifndef PS_REC_G
+#define PS_REC_G 34700                    /* Q12 after each copy's own gain: +16 dB (+12 dB: 21800) */
+#endif
+static const int16_t PS_ADP_STEP[89] = {
+    7, 8, 9, 10, 11, 12, 13, 14, 16, 17, 19, 21, 23, 25, 28, 31, 34, 37, 41, 45, 50, 55, 60, 66, 73, 80, 88, 97, 107,
+    118, 130, 143, 157, 173, 190, 209, 230, 253, 279, 307, 337, 371, 408, 449, 494, 544, 598, 658, 724, 796, 876, 963,
+    1060, 1166, 1282, 1411, 1552, 1707, 1878, 2066, 2272, 2499, 2749, 3024, 3327, 3660, 4026, 4428, 4871, 5358, 5894,
+    6484, 7132, 7845, 8630, 9493, 10442, 11487, 12635, 13899, 15289, 16818, 18500, 20350, 22385, 24623, 27086, 29794,
+    32767};
+static const int8_t PS_ADP_IDX[8] = {-1, -1, -1, -1, 2, 4, 6, 8};
+/* the next sample of a copy: its decoder (the generator's own, step for step) */
+static int32_t ps_adp_next(ps_copy_t *c, const uint8_t *d)
+{
+    uint32_t code = (uint32_t)(d[c->pos >> 1] >> ((c->pos & 1u) << 2)) & 15u;
+    int32_t st = PS_ADP_STEP[c->idx], df = st >> 3;
+    if (code & 4u)
+        df += st;
+    if (code & 2u)
+        df += st >> 1;
+    if (code & 1u)
+        df += st >> 2;
+    c->pred += code & 8u ? -df : df;
+    c->pred = c->pred > 32767 ? 32767 : c->pred < -32768 ? -32768 : c->pred;
+    c->idx += PS_ADP_IDX[code & 7u];
+    c->idx = c->idx < 0 ? 0 : c->idx > 88 ? 88 : c->idx;
+    c->pos++;
+    return c->pred;
+}
+/* copies of one take into buf: t samples since it started; 0: all done */
+static int ps_rec(int32_t *buf, uint32_t n, const uint8_t *d, uint32_t len, ps_copy_t *cp, uint32_t copies, uint32_t t)
+{
+    static const uint32_t STEP[3] = {32768u, 30934u, 34716u};   /* Q16 a sample at 44.1 kHz: as recorded, -1, +1 semitone */
+    static const uint32_t AT[3] = {0, 11, 23};                  /* ms */
+    static const int32_t G[3] = {4096, 3100, 2700};
+    uint32_t i, k;
+    int live = 0;
+    for (k = 0; k < copies; k++) {
+        ps_copy_t *c = &cp[k];
+        if (!t) {
+            c->pos = 0;
+            c->pred = c->idx = 0;
+            c->s0 = c->s1 = 0;
+            c->ph = 0;
+        }
+        for (i = 0; i < n; i++) {
+            uint32_t j;
+            int32_t x;
+            if (t + i < PS_MS(AT[k])) {
+                live = 1;
+                continue;
+            }
+            j = c->ph >> 16;
+            if (j + 1u >= len)
+                break;
+            live = 1;
+            while (c->pos < j + 2u) {                  /* (decoded up to the sample after j) */
+                c->s0 = c->s1;
+                c->s1 = (int16_t)ps_adp_next(c, d);
+            }
+            x = c->s0 + (((c->s1 - c->s0) * (int32_t)(c->ph & 0xffffu)) >> 16);
+            buf[i] += ((x * G[k]) >> 12) * PS_REC_G >> 12;
+            c->ph += STEP[k];
+        }
+    }
+    return live;
+}
 static void ps_hey(int32_t *buf, uint32_t n)
 {
-    static const int8_t NOTE[PS_HEY_N] = {57, 61, 54};
-    static const uint8_t AT[PS_HEY_N] = {0, 9, 17};   /* ms */
-    uint32_t k;
     if (ps.hey_go) {
         ps.hey_go = 0;
         ps.hey_t = 1;
-        for (k = 0; k < PS_HEY_N; k++)
-            ps_fresh(&ps.hv[k]);
     }
-    if (!ps.hey_t)
-        return;
-    for (k = 0; k < PS_HEY_N; k++) {
-        int32_t t = (int32_t)ps.hey_t - (int32_t)PS_MS(AT[k]), ms = t / (int32_t)(FS / 1000u), a0, a1, p;
-        if (t < 0 || ms > 330)
-            continue;
-        a0 = ms < 18 ? ms * 1800 : ms < 170 ? 32000 : ms < 330 ? 32000 - (ms - 170) * 200 : 0;
-        ms += (int32_t)(n * 1000u / FS);
-        a1 = ms < 18 ? ms * 1800 : ms < 170 ? 32000 : ms < 330 ? 32000 - (ms - 170) * 200 : 0;
-        a1 = a1 < 0 ? 0 : a1;
-        p = (NOTE[k] << 8) + (ms < 100 ? ms * 3 : 300 - (ms - 100) * 4);
-        ps_formant(&ps.hv[k], buf, n, p, a0, a1, PS_E, PS_I, 22, 112, ms < 35 ? 100 : 24, 0, 58);
-    }
-    ps.hey_t += n;
-    if (ps.hey_t > PS_MS(380))
+    if (ps.hey_t && !ps_rec(buf, n, PS_REC_HEY, PS_REC_HEY_N, ps.hc, PS_HEY_N, ps.hey_t - 1u))
         ps.hey_t = 0;
+    else if (ps.hey_t)
+        ps.hey_t += n;
 }
-
-/* "Prost!": two men, p - r - o - s - t: the p and the t bursts of noise, the r and the o voiced (the vowel from a
- * dark "u" into "o", the r a few quick dips), the s a hiss */
 static void ps_prost(int32_t *buf, uint32_t n)
 {
-    static const int8_t NOTE[PS_PROST_N] = {48, 52};
-    uint32_t k, i;
-    int32_t ms, a0, a1, g, f, bw;
     if (ps.prost_go) {
         ps.prost_go = 0;
         ps.prost_t = 1;
-        for (k = 0; k < PS_PROST_N; k++)
-            ps_fresh(&ps.pv[k]);
-        ps.n1 = ps.n2 = ps.nlp = 0;
     }
-    if (!ps.prost_t)
-        return;
-    ms = (int32_t)(ps.prost_t / (FS / 1000u));
-    for (k = 0; k < PS_PROST_N; k++) {                 /* r - o, voiced */
-        int32_t m0 = ms - (int32_t)k * 6, m1 = m0 + (int32_t)(n * 1000u / FS);
-#define PS_VAMP(t) ((t) < 12 ? 0 : (t) < 30 ? ((t) - 12) * 1800 : (t) < 200 ? 32000 : (t) < 240 ? 32000 - ((t) - 200) * 800 : 0)
-        a0 = PS_VAMP(m0);
-        a1 = PS_VAMP(m1);
-#undef PS_VAMP
-        if (m0 >= 12 && m0 < 62) {                     /* the r: quick dips */
-            int32_t dip = ((m0 - 12) % 36) < 12 ? 2 : 1;
-            a0 /= dip;
-            a1 /= dip;
-        }
-        if (a0 || a1)
-            ps_formant(&ps.pv[k], buf, n, (NOTE[k] << 8) - (m0 > 60 ? (m0 - 60) * 3 : 0), a0, a1, PS_U, PS_O, 45, 96,
-                       18, 0, 66);
-    }
-    /* the consonants: p (0 .. 12 ms), s (205 .. 340), t (365 .. 382) */
-    g = ms < 12 ? 26000 - ms * 2000 : ms >= 205 && ms < 340 ? (ms < 225 ? (ms - 205) * 700 : ms > 310 ? (340 - ms) * 460 : 14000)
-        : ms >= 365 && ms < 382 ? 20000 - (ms - 365) * 1100 : 0;
-    if (g > 0) {
-        f = ms < 12 ? 900 : ms < 350 ? 5600 : 4200;
-        bw = ms < 12 ? 900 : 2600;
-        fres_coef(&ps.nr, (uint32_t)f * 16u, (uint32_t)bw * 16u);
-        for (i = 0; i < n; i++) {
-            int32_t x = (ps_noise() * g) >> 15, a;
-            if (f > 1000) {                            /* (the hiss: the lows off first) */
-                ps.nlp += (x - ps.nlp) >> 2;
-                x -= ps.nlp;
-            }
-            a = (int32_t)(((int64_t)ps.nr.a * x + (int64_t)ps.nr.b * ps.n1 + (int64_t)ps.nr.c * ps.n2) >> 30);
-            ps.n2 = ps.n1;
-            ps.n1 = a;
-            buf[i] += a >> 1;
-        }
-    }
-    ps.prost_t += n;
-    if (ms > 400)
+    if (ps.prost_t && !ps_rec(buf, n, PS_REC_PROST, PS_REC_PROST_N, ps.pc, PS_PROST_N, ps.prost_t - 1u))
         ps.prost_t = 0;
+    else if (ps.prost_t)
+        ps.prost_t += n;
 }
 
 /* fx.c mix_block, each block (n <= CTL) after the parts: everything above into the dry mix and the reverb's send */
