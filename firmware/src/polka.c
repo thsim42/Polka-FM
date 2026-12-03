@@ -1438,6 +1438,35 @@ static const char *pk_acc_rhythm(uint32_t lvl, uint32_t k, int held)
 
 /* the accordion: 1 held chords, 2 off-beat chords, 3 bass notes and chords, 4 a third below the tune, 5 the tune in
  * thirds. On a lead-in, levels 2 and 3 run into the new third with the right hand, level 1 leans towards it */
+/* X (Thomas): the accordion's tune never needs to breathe: its notes join (legato, polka_set_level), each new key a
+ * little accented, and only the bellows turning round leaves a short gap: at the end of a bar with many notes (5 or
+ * more), else of every second bar (so every 4 to 8 notes), and the first note after it is pushed a little harder */
+static uint32_t pk_acc_notes(uint32_t lvl, uint32_t cell)
+{
+    uint32_t k, n = 0, len = pk_len();
+    int acc;
+    for (k = 0; k < len; k++)
+        n += pk_voice(cell, k, lvl == 4u ? -2 : 0, 0, lvl == 5u ? 1u : 0u, &acc) > 0;
+    return n;
+}
+static int pk_acc_turn(uint32_t lvl, uint32_t cell, uint32_t sb)
+{
+    return polka.sec == PK_SONG && ((sb & 1u) || pk_acc_notes(lvl, cell) >= 5u);
+}
+static void pk_acc_bellows(pk_ev_t *e, uint32_t lvl, uint32_t cell, uint32_t s)
+{
+    uint32_t len = pk_len();
+    if (polka.trans || pk_in_trans(s) >= 0)
+        return;
+    if (e->time == ST_NOTE)
+        e->vel = (uint8_t)(e->vel + (s == 0u && polka.song_bars && pk_acc_turn(lvl, polka.bar ? pk_cell_at(polka.bar - 1u) : cell, polka.song_bars - 1u)
+                                     ? 14u : 4u));
+    else if (e->time == ST_TIE && s + 2u >= len && pk_acc_turn(lvl, cell, polka.song_bars)) {
+        int acc;
+        if (s + 1u == len || pk_voice(cell, s + 1u, lvl == 4u ? -2 : 0, 0, lvl == 5u ? 1u : 0u, &acc) > 0)
+            e->time = ST_REST;                         /* (the bellows turn round) */
+    }
+}
 static void pk_acc(pk_ev_t *e, uint32_t lvl, uint32_t cell, uint32_t s, uint32_t bar)
 {
     int32_t t[3], j = pk_in_trans(s);
@@ -1446,6 +1475,7 @@ static void pk_acc(pk_ev_t *e, uint32_t lvl, uint32_t cell, uint32_t s, uint32_t
     const char *rh;
     if (lvl >= 4u) {
         pk_melody(e, cell, s, lvl == 4u ? -2 : 0, 0, lvl == 5u ? 1u : 0u, lvl == 5u, 90);
+        pk_acc_bellows(e, lvl, cell, s);
         return;
     }
     if (j >= 0) {                                      /* the lead-in */
@@ -2267,7 +2297,7 @@ static void polka_set_level(uint32_t ins, uint32_t lvl)
     }
     polka.level[ins] = (uint8_t)lvl;
     legato = ins == PK_CLAR || ins == PK_ACC || lvl == 1u || lvl >= 4u;
-    t->p[P_SGATE] = (int16_t)(ins == PK_TUBA ? 84 : legato ? 120 : 90);   /* (the tuba short: the oom punches) */
+    t->p[P_SGATE] = (int16_t)(ins == PK_TUBA ? 100 : ins == PK_ACC && lvl < 4u ? 127 : legato ? 120 : 90);   /* (the tuba: X a little longer, its patch punches) */
 }
 
 /* an instrument's volume, 0 .. 100: 80 its v0.21 level, 100 +6 dB (the tuba is at the top already), lower 0.3 dB a
