@@ -9,7 +9,10 @@
  *   SAVE                     the settings into the selected slot; a full one needs SAVE held (1 s)
  *   HOME held 3 s            every setting back to its default (tempo, levels, volumes, reverb, meter, B-flat); the
  *                            slots are kept. HOME and SAVE held 3 s: the slots are emptied too (v0.31)
- *   PLAY                     a 4-bar intro, then the band, and the playing screen
+ *   PLAY                     a 4-bar intro, then the band, and the playing screen; X: the bottles open and a full
+ *                            one picked: its song again, note for note (polka_tw.c), PLAY stops it
+ *   REC                      X: TimeWarp's five beer bottles open (under the cow; ALGORITHM picks one, HOME or 20 s
+ *                            closes them); REC again: the song just played into the one picked (a full one: held 1 s)
  *   OP6 PIT GLO MONO POLY    (black keys, v0.5) pick one of the five intros for PLAY (pui_intro_keys)
  *   (nothing pressed)        the idle village: the couple strolls, the cow wanders, smoke, a cloud (v0.5)
  * Playing:
@@ -125,6 +128,9 @@ static struct {
     uint32_t pot_t;
     uint16_t gvol, ivol[NPART];           /* the band's volume, the instruments' (by instrument), 0 .. 1023 */
     uint8_t slot;                         /* the start screen's slot, 0 .. 4 */
+    uint8_t shelf, bottle, bottles;       /* X: TimeWarp's bottles open (REC), the one picked, the full ones (bits) */
+    uint8_t rec_down, rec_long, s_bott, tw_bottle;   /* REC held, its long press done; the bottles drawn; replaying */
+    uint32_t rec_t0, shelf_t;             /* REC down since; the bottles last touched */
     char msg[32];                         /* the start screen's message (the strip of sky) */
     uint32_t msg_t, moo_t;
     uint8_t dirty;                        /* redraw everything */
@@ -221,6 +227,8 @@ static void pui_apply_vol(void)
 static void polka_pot(uint32_t p)
 {
     int32_t d = (int32_t)p - pui.pot;
+    if (tw.play && pui.pot_ok)                         /* (X: a replay's volumes are its own) */
+        return;
     if (!pui.pot_ok) {                                 /* power-on: the band's volume where the pot is */
         pui.pot_ok = 1;
         pui.pot = (int16_t)p;
@@ -330,6 +338,66 @@ static void pui_slot_msg(uint32_t k)
     pui_msg(b);
 }
 
+/* ------------------------------------------------------- X: the beer bottles --- */
+/* TimeWarp's songs (polka_tw.c), one in each bottle: five flash objects Polka-FM does not use otherwise (Felucca's
+ * project slots 2 .. 4 and its two user preset banks, 3,840 bytes each; a song's log is at most tw.max, the RAM cache of
+ * project slot 2, which Polka-FM lends it) */
+static const uint8_t PUI_BOTTLE_OBJ[TW_NB] = {OBJ_PROJECT0 + 1, OBJ_PROJECT0 + 2, OBJ_PROJECT0 + 3, OBJ_UPRESET0,
+                                              OBJ_UPRESET0 + 1};
+/* bottle k's song into the log; 1 = there is one */
+static int pui_bottle_load(uint32_t k)
+{
+    int n = flash_ok ? st_load(PUI_BOTTLE_OBJ[k % TW_NB], tw.buf, tw.max) : -1;
+    return n >= (int)sizeof(tw_head_t) && tw_head()->magic == TW_MAGIC && tw_head()->len == (uint32_t)n;
+}
+/* power-on: which bottles are full (the log is free yet: it reads each) */
+static void pui_bottles_scan(void)
+{
+    uint32_t k;
+    tw_buf_set(proj_slot[1].raw, sizeof proj_slot[1]);
+    pui.bottles = 0;
+    for (k = 0; k < TW_NB; k++)
+        if (pui_bottle_load(k))
+            pui.bottles |= (uint8_t)(1u << k);
+    memset(tw.buf, 0, sizeof(tw_head_t));
+    tw.have = 0;
+}
+static void pui_bottle_msg(uint32_t k)
+{
+    char b[32];
+    uint32_t n = pui_cat(b, 0, "BOTTLE ");
+    b[n++] = (char)('1' + k);
+    b[n] = 0;
+    pui_cat(b, n, (pui.bottles >> k) & 1u ? ": PLAY IT AGAIN" : tw.have ? " EMPTY: REC SAVES" : " IS EMPTY");
+    pui_msg(b);
+}
+/* the last song into bottle k */
+static void pui_bottle_save(uint32_t k)
+{
+    char b[32];
+    uint32_t n;
+    int ok = flash_ok && tw.have && st_save(PUI_BOTTLE_OBJ[k % TW_NB], tw.buf, tw_head()->len) == 0;
+    if (ok)
+        pui.bottles |= (uint8_t)(1u << k);
+    n = pui_cat(b, 0, ok ? "SONG IN BOTTLE " : "NOT SAVED: BOTTLE ");
+    b[n++] = (char)('1' + k);
+    b[n] = 0;
+    pui_cat(b, n, ok ? ". PROST!" : "");
+    pui_msg(b);
+}
+/* PLAY on a full bottle: its song again, note for note (the last song is then this one) */
+static int pui_bottle_play(uint32_t k)
+{
+    if (!pui_bottle_load(k) || !tw_replay_start()) {
+        tw.have = 0;
+        pui_msg("THE BOTTLE IS EMPTY");
+        return 0;
+    }
+    pui.tw_bottle = (uint8_t)(k + 1u);
+    pui.shelf = 0;
+    return 1;
+}
+
 /* SPEAKER MODE on or off: the band's mix (polka.c PK_LVL_SPK), the master's lift and compression (fx.c fx_spk) and
  * BASS+ (the speaker EQ's: the tuba heard through its harmonics); off: the speaker EQ as MENU set it */
 static void pui_speaker(uint32_t on)
@@ -388,6 +456,7 @@ static void polka_ui_init(void)
         pui.ivol[i] = PK_VOL_DEF * 1023u / 100u;
     pui.gvol = 818;
     pui_slots_load();
+    pui_bottles_scan();                                /* X: TimeWarp's songs */
     pui.slot = 0;
     pui_slot_apply(0);
     pui_speaker(pui_slots.spk);
@@ -467,6 +536,23 @@ static void polka_input(void)
     uint32_t i, play, oct, both, b;
     int32_t d;
     int playing = song.playing != 0;
+    if (tw.play || tw.arm == 2u) {                     /* X: a bottle's song replaying: the controls are its; PLAY */
+        static const uint8_t EN[7] = {EN_SELECT, EN_PRESET, EN_ALGO, EN_K1, EN_K1 + 1, EN_K1 + 2, EN_K1 + 3};
+        for (i = 0; i < 7u; i++)                       /* stops it (the turns meanwhile are dropped) */
+            panel_enc(EN[i]);
+        pui.dial = polka.req_pos;
+        play = pui_btn(B_PLAY);
+        if (play && !pui.down) {
+            pui.down = pui.held = 1;
+            pui.fresh = 0;
+            tw.play = 0;
+            tw.arm = 0;
+            polka_stop();
+            pui_say("STOPPED");
+        } else if (!play)
+            pui.down = 0;
+        return;
+    }
     if ((d = panel_enc(EN_SELECT)) != 0) {
         polka_set_bpm(polka.bpm + d);
         if (!playing) {
@@ -490,6 +576,10 @@ static void polka_input(void)
         if (playing) {
             pui.dial = (int8_t)pui_dial_step(pui.dial, d);
             pui.dial_t = fm1_ms;
+        } else if (pui.shelf) {                        /* X: the bottles open: a bottle */
+            pui.bottle = (uint8_t)pui_clamp((int32_t)pui.bottle + d, 0, TW_NB - 1);
+            pui.shelf_t = fm1_ms;
+            pui_bottle_msg(pui.bottle);
         } else {                                       /* the start screen: a slot */
             uint32_t k = (uint32_t)pui_clamp((int32_t)pui.slot + d, 0, PUI_NSLOT - 1);
             if (k != pui.slot) {
@@ -632,6 +722,10 @@ static void polka_input(void)
             pui.home_t0 = fm1_ms;
             pui.home_done = pui.home_clear = 0;
             pui.both_t0 = 0;
+            if (pui.shelf) {                           /* X: HOME closes the bottles */
+                pui.shelf = 0;
+                pui_msg("BOTTLES CLOSED");
+            }
         }
         if (b) {
             uint32_t sv = pui_btn(B_SAVE);
@@ -680,6 +774,42 @@ static void polka_input(void)
         pui_msg(m);
     }
     pui.save_down = (uint8_t)b;
+    /* X: REC (the start screen): the beer bottles open (TimeWarp); again: the last song into the bottle picked, a full
+     * one only when held (as SAVE); HOME, or 20 s untouched, closes them */
+    b = pui_btn(B_REC) && !playing;
+    if (b && !pui.rec_down) {
+        pui.rec_t0 = pui.shelf_t = fm1_ms;
+        pui.rec_long = 1;
+        if (!pui.shelf) {
+            uint32_t k;
+            pui.shelf = 1;
+            if (tw.have)                               /* (a new song: the first empty bottle) */
+                for (k = 0; k < TW_NB; k++)
+                    if (!((pui.bottles >> k) & 1u)) {
+                        pui.bottle = (uint8_t)k;
+                        break;
+                    }
+            pui_bottle_msg(pui.bottle);
+        } else if (!tw.have)
+            pui_msg("NO NEW SONG TO SAVE");
+        else if (!((pui.bottles >> pui.bottle) & 1u))
+            pui_bottle_save(pui.bottle);
+        else
+            pui.rec_long = 0;
+    } else if (b && !pui.rec_long && fm1_ms - pui.rec_t0 >= PUI_SAVE_LONG_MS) {
+        pui.rec_long = 1;
+        pui_bottle_save(pui.bottle);
+    } else if (!b && pui.rec_down && !pui.rec_long) {
+        char m[32];
+        uint32_t n = pui_cat(m, 0, "BOTTLE ");
+        m[n++] = (char)('1' + pui.bottle);
+        m[n] = 0;
+        pui_cat(m, n, " IS FULL: HOLD REC");
+        pui_msg(m);
+    }
+    pui.rec_down = (uint8_t)b;
+    if (pui.shelf && (playing || fm1_ms - pui.shelf_t >= 20000u))
+        pui.shelf = 0;
     /* PLAY */
     play = pui_btn(B_PLAY);
     if (play && !pui.down) {                           /* pressed */
@@ -689,6 +819,12 @@ static void polka_input(void)
         pui.fresh = !song.playing;
         if (pui.fresh) {
             pui.dial = 0;
+            if (pui.shelf && ((pui.bottles >> pui.bottle) & 1u)) {   /* X: a full bottle picked: its song again */
+                if (pui_bottle_play(pui.bottle))
+                    return;
+            }
+            pui.shelf = 0;
+            pui.tw_bottle = 0;
             polka_start();                             /* stopped: the intro at once */
         }
     } else if (play && !pui.held && !pui.fresh && fm1_ms - pui.t0 >= PUI_LONG_MS) {
@@ -709,7 +845,7 @@ static void polka_input(void)
 #define PUI_COW_MIN 40                    /* the cow's body between these (its head and tail stay on the screen) */
 #define PUI_COW_MAX 80
 #define PUI_PPL_MIN 1                     /* the couple (the signature's corner stays free) */
-#define PUI_PPL_MAX 68
+#define PUI_PPL_MAX 64                    /* (X: clear of the beer bottles' corner) */
 #define PUI_PPL_Y 94
 #define PUI_CLOUD_Y 16
 #define PUI_CLOUD_W 18
@@ -820,6 +956,37 @@ static void pui_vil_sprite(uint8_t *row, const uint8_t *spr, int32_t w, int32_t 
             row[x0 + c] = v;
     }
 }
+/* X: TimeWarp's five beer bottles in the corner under the cow: full = a song saved, empty = free; the one picked has
+ * a white line under it while the bottles are open (REC). Picture row y */
+static void pui_bottles_row(uint8_t *row, int32_t y)
+{
+    static const char FULL[12][6] = {".ccc.", "..w..", "..w..", ".www.", ".www.", "hwwww", "hwwww", "LLLLL", "LLLLL",
+                                     "LLLLL", "wwwww", "dwwwd"};
+    static const char EMPTY[12][6] = {".ggg.", ".g.g.", ".g.g.", ".g.g.", "gg.gg", "g...g", "g...g", "g...g", "g...g",
+                                      "g...g", "g...g", "ggggg"};
+    int32_t r = y - POLKA_ART_BOTTLE_Y, k, x;
+    if (r < 0 || r > 13)
+        return;
+    for (k = 0; k < (int32_t)TW_NB; k++) {
+        int32_t x0 = POLKA_ART_BOTTLE_X + k * POLKA_ART_BOTTLE_STEP;
+        if (r == 13) {                                 /* (the line under the one picked) */
+            if (pui.shelf && k == pui.bottle)
+                for (x = 0; x < 5; x++)
+                    row[x0 + x] = (uint8_t)POLKA_ART_I_WHITE;
+            continue;
+        }
+        if (r == 12)
+            continue;
+        for (x = 0; x < 5; x++) {
+            char c = ((pui.bottles >> k) & 1u ? FULL : EMPTY)[r][x];
+            if (c != '.')
+                row[x0 + x] = (uint8_t)(c == 'w' ? POLKA_ART_I_WOOD : c == 'd' ? POLKA_ART_I_WOOD_D :
+                                        c == 'c' || c == 'h' ? POLKA_ART_I_LIT : c == 'L' ? POLKA_ART_I_WHITE
+                                                                                         : POLKA_ART_I_GRASS_D);
+        }
+    }
+}
+
 /* picture row y as the village has it now: the cloud (only over the sky and the sun), the smoke, the cow, the couple */
 static void pui_vil_row(uint8_t *row, int32_t y)
 {
@@ -849,6 +1016,7 @@ static void pui_vil_row(uint8_t *row, int32_t y)
     r = y - PUI_PPL_Y;
     if (r >= 0 && r < POLKA_ART_PPL_SH)
         pui_vil_sprite(row, POLKA_ART_PPL[pui_vil.ppl_fr & 1u], POLKA_ART_PPL_SW, r, pui_vil.ppl_x, pui_vil.ppl_dir);
+    pui_bottles_row(row, y);
 }
 
 /* rows y0 .. y1 - 1 of the picture with the village on it (v0.5), at 2x, through the canvas (60 picture rows at a
@@ -879,10 +1047,6 @@ static void pui_art(uint32_t y0, uint32_t y1)
                     o[2u * k] = o[2u * k + 1u] = o[240u + 2u * k] = o[241u + 2u * k] = c;
                 }
                 if (r + 1u == cv_h / 2u || y + 1u == y1) {
-                    int32_t ty = 2 * POLKA_ART_TEXT_Y + 2 - 2 * (int32_t)c0;
-                    if (ty > -16 && ty < (int32_t)cv_h)  /* the signature, right-aligned in its corner */
-                        cv_text_on(234 - text_w(&AF_S, "Polka FM"), ty, &AF_S, "Polka FM", RGB(176, 222, 140),
-                                   POLKA_ART_GRASS);
                     cv_blit(0, 2u * c0);
                     c0 = y + 1u;
                 }
@@ -935,6 +1099,11 @@ static void pui_draw_start(void)
         pui.moo_t = 0;
     for (i = 0; i < PUI_NSLOT; i++)
         slots |= (uint32_t)pui_slots.s[i].used << i;
+    i = pui.bottles | (uint32_t)pui.shelf << 5 | (uint32_t)pui.bottle << 6;
+    if (i != pui.s_bott) {                             /* X: the beer bottles changed: the meadow again */
+        pui.s_bott = (uint8_t)i;
+        pui_vil.gr_dirty = 1;
+    }
     if (pui_draw_big(all))                             /* EDIT: the big glass over everything (v0.41) */
         return;
     if (pui.big_shown) {                               /* .. gone: the start screen again, all of it */
@@ -989,6 +1158,8 @@ static void pui_draw_start(void)
         lcd_fill(0, 0, 240, 2u * POLKA_ART_SKY_STRIP, POLKA_ART_SKY0);
         if (text[0])
             draw_text_line(0, 5, 240, &AF_S, text, ui.uboot ? T_WARN : RGB(255, 236, 200), POLKA_ART_SKY0, 1);
+        else                                           /* X: the signature, discreetly, up in the purple sky */
+            draw_text_line(150, 5, 84, &AF_S, "Polka FM", RGB(150, 120, 190), POLKA_ART_SKY0, 2);
     }
     if (!msg)
         pui.msg_t = 0;
@@ -1586,7 +1757,7 @@ static void polka_draw(void)
  * instrument has MASTER; SAVE a moment after saving; ARP while SPEAKER MODE is on; LFO while the claps are on; FX
  * while it is held; HOME while it is held (the start screen) or PLEASURE MODE is on; the keys of the melodies' notes,
  * or the singer's keys while it sings. Breathing: SEL while it can re-anchor the key; SAVE while it must be held; LFO
- * after 16 bars without claps. The faint glow (v0.31: the brighter of the two): every other button that does
+ * after 16 bars without claps. The glow (X: ~10 % of lit, the mid level over the brighter glow): every other button that does
  * something now (the start screen: PLAY, OCT- OCT+, SAVE, GLO, ARP, EDIT, LFO, FX, HOME; playing: OCT- OCT+, SEL,
  * GLO, ARP, EDIT, LFO, FX, HOME). (The LEDs have one colour each: no red, no amber.) */
 static void polka_leds(void)
@@ -1649,6 +1820,8 @@ static void polka_leds(void)
             led_put(nd, 14u + K[(polka.intro_pick - 1u) % PK_NINTRO], 1);
         }
         led_put(nb, panel.btn[B_SAVE], full);
+        led_put(nd, panel.btn[B_REC], 1);              /* X: REC, TimeWarp's bottles: lit while open */
+        led_put(nl, panel.btn[B_REC], pui.shelf);
         led_put(nl, panel.btn[B_SAVE], pui.save_down && pui.save_long);
         led_put(nl, panel.btn[B_OCTDN], (pui.oct_down & 1u) != 0u);
         led_put(nl, panel.btn[B_OCTUP], (pui.oct_down & 2u) != 0u);
@@ -1661,13 +1834,14 @@ static void polka_leds(void)
     led_put(nl, panel.btn[B_ARP], polka.spk != 0u);
     led_put(nl, panel.btn[B_LFO], polka.claps != 0u);
     led_put(nl, panel.btn[B_FX], pui_btn(B_FX));
-    fm1_led_dim_level(0);                              /* the brighter of the two glows (v0.31; 0.3 had the darker) */
+    fm1_led_dim_level(0);                              /* the brighter of the two glows (v0.31; 0.3 had the darker), and
+                                                        * X: the steady mid level over it */
     for (c = 0; c < FM1_NCOL; c++) {
         nd[c] &= (uint8_t)~(nl[c] | nb[c]);
         nl[c] &= (uint8_t)~nb[c];
         fm1_led_dim[c] = nd[c];
         fm1_led_breath[c] = nb[c];
-        fm1_led_mid[c] = 0;
+        fm1_led_mid[c] = nd[c];                        /* X: the glow brighter, ~10 % (felucca.c FM1_LED_MID_N) */
     }
     for (c = 0; c < FM1_NCOL; c++)
         fm1_led[c] = nl[c];
@@ -1676,6 +1850,19 @@ static void polka_leds(void)
 /* the main loop's frame (main.c) */
 static void polka_ui(void)
 {
+    uint32_t i;
+    if (tw.ended) {                                    /* X: a bottle's song is over */
+        tw.ended = 0;
+        if (pui.tw_bottle)
+            pui_msg("THE END. PROST!");
+        pui.tw_bottle = 0;
+    }
+    for (i = 0; i < NPART; i++)                        /* X: an external keyboard's Data Entry slider (CC7) on an */
+        if (polka.midi_vol[i]) {                       /* instrument's channel: its volume, as MASTER sets it */
+            pui.ivol[i] = (uint16_t)((polka.midi_vol[i] & 127u) * 1023u / 127u);
+            polka.midi_vol[i] = 0;
+            pui_apply_vol();
+        }
     polka_input();
     polka_leds();
     polka_draw();

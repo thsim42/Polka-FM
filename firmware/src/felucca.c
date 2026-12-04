@@ -81,6 +81,10 @@ static __attribute__((noinline)) int c1_wait(void) { return fm1_cpu1_wait(); }  
 #if POLKA_FM && !defined(FM1_LED_DIM_NS)
 #define FM1_LED_DIM_NS 3680u     /* Polka-FM v0.41: the buttons' resting glow 15 % brighter (the BSP's 3200 ns pulse) */
 #endif
+#if POLKA_FM && !defined(FM1_LED_MID_N)
+#define FM1_LED_MID_N 13u        /* Polka-FM X: the alive buttons and keys glow ~10 % (a lit frame in 13, ~7.7 %, over the
+                                  * glow, ~3 %): readable in a dark Bierstube (Thomas). Adjust after a hardware check */
+#endif
 #include "keytouch.h"        /* 1.8 AFTERTOUCH: the scan's hooks (MPL-2.0, from fm1-base), before fm1_input.h */
 #include "fm1_input.h"
 #include "fm1_timer.h"

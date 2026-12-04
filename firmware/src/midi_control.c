@@ -397,6 +397,14 @@ static volatile uint8_t *const mpc_io;
  * channel aftertouch, Program Change, so they stay free for other instruments. */
 static void __attribute__((noinline)) midi_event(uint32_t st, uint32_t ch, uint32_t d1, uint32_t d2)
 {
+#if POLKA_FM
+    {                                                  /* X: the external keyboard (polka_sound.c polka_midi) */
+        int32_t c = polka.on ? polka_midi(st, ch, d1, d2) : (int32_t)ch;
+        if (c < 0)
+            return;
+        ch = (uint32_t)c;
+    }
+#endif
     if (song.g[G_ROUTE] != 1 && !midi_in_block(ch))
         return;
     if (st == 0x90u || st == 0x80u)

@@ -124,54 +124,56 @@ PATCHES = [
 # Polka-FM: the band's four instruments (src/polka.c polka_voice loads them; not SLOT values, so the factory slots and
 # every stored SLOT stay as they are). Concert pitch; MONO except the accordion. The trombone shares the accordion's part.
 POLKA = [
-    # the clarinet: 1:2 FM gives the odd harmonics of a closed pipe; a breathy attack, a delayed vibrato
+    # the clarinet (X): a hollow odd-harmonic body (1:2), a woody upper pair (3:2), a short breath chiff (noise from full
+    # feedback), the high register less bright
     ("CLARINET", voice("CLARINET", 5, [
-        op(r=(74, 40, 30, 72), l=(99, 96, 92, 0), ol=99, kvs=1),
-        op(r=(70, 45, 30, 70), l=(99, 88, 82, 0), ol=73, fc=2, kvs=3),
-        op(r=(70, 40, 30, 72), l=(99, 95, 90, 0), ol=62, fc=3, det=8),
-        op(ol=0),
-        op(ol=0),
-        op(ol=0)],
-        fb=0, lfs=36, lfd=70, lpmd=4, lfw=4, lpms=2)),
-    # the accordion: two bright reeds, the second 1 % sharp (the musette's beating), and a softer octave reed
+        op(r=(80, 40, 30, 72), l=(99, 96, 92, 0), ol=99, kvs=1),
+        op(r=(62, 45, 30, 70), l=(99, 90, 84, 0), ol=76, fc=2, kvs=5, bp=51, rd=30, rc=0),
+        op(r=(76, 40, 30, 72), l=(99, 94, 88, 0), ol=74, fc=3, det=8, kvs=2),
+        op(r=(60, 45, 30, 70), l=(99, 86, 78, 0), ol=62, fc=2, kvs=4, bp=51, rd=24, rc=0),
+        op(r=(99, 72, 60, 80), l=(99, 40, 30, 0), ol=58, fc=5, kvs=3),
+        op(r=(99, 99, 99, 80), l=(99, 99, 99, 0), ol=99, fc=7, ff=31)],
+        fb=7, lfs=36, lfd=70, lpmd=5, lfw=4, lpms=2)),
+    # the accordion (X): three wet musette reeds (a touch flat, in tune, ~1 % sharp), each a buzzy free reed; the bellows
+    # swell in over ~120 ms, hold on top a moment and ease down ("Wa-AAH-ah"), the brightness following
     ("ACCORDION", voice("ACCORDION", 5, [
-        op(r=(92, 45, 40, 80), l=(99, 96, 94, 0), ol=94),
-        op(r=(92, 45, 40, 80), l=(99, 92, 90, 0), ol=80, kvs=2),
-        op(r=(92, 45, 40, 80), l=(99, 96, 94, 0), ol=92, ff=1),
-        op(r=(92, 45, 40, 80), l=(99, 92, 90, 0), ol=79, kvs=2),
-        op(r=(92, 45, 40, 80), l=(99, 96, 94, 0), ol=78, fc=2),
-        op(r=(92, 45, 40, 80), l=(99, 90, 88, 0), ol=66, kvs=2)],
-        fb=4, lpms=0)),
-    # the baritone horn: a mellow brass, the modulator swelling in after the attack, a little pitch scoop
+        op(r=(52, 34, 46, 76), l=(99, 97, 86, 0), ol=94, det=3),
+        op(r=(48, 34, 44, 76), l=(99, 96, 82, 0), ol=84, kvs=3),
+        op(r=(52, 34, 46, 76), l=(99, 97, 86, 0), ol=94, det=7),
+        op(r=(48, 34, 44, 76), l=(99, 96, 82, 0), ol=82, kvs=3),
+        op(r=(52, 34, 46, 76), l=(99, 97, 86, 0), ol=91, ff=1, det=7),
+        op(r=(48, 34, 44, 76), l=(99, 94, 80, 0), ol=82, kvs=3)],
+        fb=5, lpms=0)),
+    # the baritone horn (X): a mellow brass, the modulators swelling in after the attack, a third pair an octave up for
+    # the edge (brighter when played harder), a little pitch scoop
     ("BARITONE", voice("BARITONE", 5, [
         op(r=(64, 50, 40, 70), l=(99, 94, 90, 0), ol=99, kvs=1),
-        op(r=(52, 45, 40, 70), l=(90, 80, 76, 0), ol=72, kvs=4),
-        op(r=(62, 50, 40, 70), l=(99, 92, 88, 0), ol=82, det=9, kvs=1),
-        op(r=(50, 45, 40, 70), l=(88, 76, 72, 0), ol=64, kvs=3),
-        op(ol=0),
-        op(ol=0)],
-        fb=0, pr=(85, 60, 99, 60), pl=(47, 50, 50, 50), lfs=34, lfd=65, lpmd=3, lfw=4, lpms=2)),
-    # the tuba: a round, punchy bass with "oomph". The fundamental pair (1<-2) has a soft puff of brightness at the
-    # attack that settles into a warm body; an octave carrier (3<-4) and a buzzy feedback pair (5<-6) give the low
-    # harmonics a small speaker needs to imply the bass. Short, so the oom stays tight.
+        op(r=(56, 45, 40, 70), l=(94, 84, 80, 0), ol=78, kvs=4),
+        op(r=(62, 50, 40, 70), l=(99, 92, 88, 0), ol=84, det=9, kvs=1),
+        op(r=(54, 45, 40, 70), l=(92, 80, 76, 0), ol=70, kvs=3),
+        op(r=(62, 50, 40, 70), l=(99, 90, 86, 0), ol=74, fc=2, det=6, kvs=2),
+        op(r=(52, 45, 40, 70), l=(90, 80, 74, 0), ol=68, kvs=5)],
+        fb=2, pr=(85, 60, 99, 60), pl=(47, 50, 50, 50), lfs=34, lfd=65, lpmd=3, lfw=4, lpms=2)),
+    # the tuba (X): "ooph": every pair hits bright (a ~10 ms attack, not a percussion hit) and falls in ~150 ms to a
+    # round body, a slower release for a short tail, the lips a touch flat at the start
     ("TUBA", voice("TUBA", 5, [
-        op(r=(88, 52, 36, 74), l=(99, 90, 80, 0), ol=93, kvs=1),
-        op(r=(90, 62, 40, 74), l=(99, 80, 70, 0), ol=80, kvs=3),
-        op(r=(88, 55, 36, 74), l=(99, 88, 76, 0), ol=96, fc=2, det=8, kvs=1),
-        op(r=(90, 66, 40, 74), l=(96, 70, 60, 0), ol=66, fc=1, kvs=2),
-        op(r=(86, 58, 36, 74), l=(99, 86, 72, 0), ol=92, det=6, kvs=1),
-        op(r=(92, 70, 40, 74), l=(99, 72, 62, 0), ol=70, kvs=2)],
-        fb=6, lpms=0)),
-    # the trombone (v0.4, knob 3's levels 4 .. 6, on the accordion's part): brighter and brassier than the baritone, the
-    # brightness blooming after a soft start, a third pair an octave up for the edge; a slow vibrato
+        op(r=(80, 58, 38, 60), l=(99, 90, 82, 0), ol=97, kvs=2),
+        op(r=(72, 70, 42, 60), l=(99, 74, 64, 0), ol=84, kvs=4),
+        op(r=(80, 60, 38, 60), l=(99, 87, 78, 0), ol=94, fc=2, det=8, kvs=2),
+        op(r=(72, 74, 42, 60), l=(99, 68, 58, 0), ol=72, kvs=3),
+        op(r=(80, 62, 38, 60), l=(99, 87, 76, 0), ol=90, det=6, kvs=1),
+        op(r=(72, 78, 42, 60), l=(99, 66, 56, 0), ol=74, kvs=3)],
+        fb=6, pr=(78, 99, 99, 99), pl=(47, 50, 50, 50), lpms=0)),
+    # the trombone (X, knob 3's levels 4 .. 6, on the accordion's part): warm, no octave pair; a third pair detuned the
+    # other way with a 2:1 modulator for the mid edge; a quick attack with a little bloom; a slow vibrato
     ("TROMBONE", voice("TROMBONE", 5, [
-        op(r=(58, 50, 40, 68), l=(99, 95, 92, 0), ol=99, kvs=1),
-        op(r=(46, 42, 40, 68), l=(95, 88, 84, 0), ol=82, kvs=5),
-        op(r=(56, 50, 40, 68), l=(99, 93, 90, 0), ol=86, det=8, kvs=1),
-        op(r=(44, 42, 40, 68), l=(93, 84, 80, 0), ol=74, kvs=4),
-        op(r=(58, 50, 40, 68), l=(99, 92, 88, 0), ol=72, fc=2, kvs=1),
-        op(r=(48, 44, 40, 68), l=(90, 80, 74, 0), ol=60, kvs=3)],
-        fb=3, pr=(80, 60, 99, 60), pl=(46, 50, 50, 50), lfs=32, lfd=62, lpmd=3, lfw=4, lpms=2)),
+        op(r=(70, 50, 40, 68), l=(99, 95, 92, 0), ol=99, kvs=1),
+        op(r=(58, 40, 40, 68), l=(99, 92, 88, 0), ol=85, kvs=5),
+        op(r=(68, 50, 40, 68), l=(99, 93, 90, 0), ol=90, det=9, kvs=1),
+        op(r=(56, 40, 40, 68), l=(97, 90, 86, 0), ol=78, kvs=4),
+        op(r=(68, 50, 40, 68), l=(99, 92, 88, 0), ol=84, det=5, kvs=1),
+        op(r=(58, 40, 40, 68), l=(94, 86, 80, 0), ol=68, fc=2, kvs=4)],
+        fb=2, pr=(80, 60, 99, 60), pl=(46, 50, 50, 50), lfs=32, lfd=62, lpmd=3, lfw=4, lpms=2)),
 ]
 
 

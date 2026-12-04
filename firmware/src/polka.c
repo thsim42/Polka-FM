@@ -47,7 +47,7 @@
  * plays at most 3 notes: 6 at most, the release tails in the 2 left. polka.on is 0 until polka_ui.c turns the band
  * on: the host tests and Felucca's own sequencer behave as before. */
 
-#define POLKA_VERSION "0.5"              /* (the installer page shows it: .github/workflows/build.yml) */
+#define POLKA_VERSION "0.6"              /* (the installer page shows it: .github/workflows/build.yml) */
 
 enum { PK_CLAR, PK_ACC, PK_HORN, PK_TUBA };
 enum { PK_IDLE, PK_INTRO, PK_SONG, PK_OUTRO, PK_BREAK };
@@ -90,6 +90,10 @@ static struct {
     volatile uint8_t bone;                /* knob 3 is the trombone (levels 4 .. 6): its patch is on the part */
     volatile uint8_t hey_beat;            /* the crowd's "Hey!" on this beat: the soloists rest (polka_sound.c) */
     volatile uint8_t duck;                /* the singer sings: the clarinet and the trombone a little softer */
+    uint8_t n2[NPART][2];                 /* X: a step's second 32nd (RATCH x2 plays it: polka_rep), by step parity */
+    volatile uint8_t guest_held[NPART];   /* X: the external keyboard's notes held on an instrument's channel */
+    volatile uint8_t guest_bars[NPART];   /* .. its player steps back while held, and this many bar lines after */
+    volatile uint8_t midi_vol[NPART];     /* .. its Data Entry slider (CC7): 0x80 | 0..127 for polka_ui.c, 0 none */
     volatile uint8_t claps;               /* the beer tent claps along (LFO, polka_ui.c) */
     volatile uint8_t claps_off;           /* bars played without them (LFO's reminder after 16) */
     volatile uint8_t hey_req;             /* LFO held: a "Hey!" on the next Hey beat */
@@ -122,6 +126,8 @@ static struct {
     int8_t lead_d, lead_dir;              /* the melody's way in: the new chord's third (a degree of the new key), from
                                            * above (+1) or below (-1) */
     uint8_t last_mel;                     /* the melody's last note (MIDI): where the way in starts from */
+    uint8_t last_n[NPART];                /* X: each part's note sounding (0: resting), for pk_resolve_lt */
+    int8_t last_fn[NPART], last_key[NPART];   /* .. the chord it sounded over */
     uint8_t seed;                         /* +1 each PLAY: the accordion's rhythms vary */
     uint16_t song_bars;                   /* bars of SONG played (the tune's place) */
     uint8_t motif_n;                      /* X: +1 after each break (a fresh motif after a modulation) */
@@ -669,6 +675,8 @@ static int pk_pah(uint32_t s)
     default: return s == 2u || s == 6u;
     }
 }
+/* a beat (6/8: its eighths' 1 and 4, the dotted quarters'), not a step between */
+static int pk_beat(uint32_t s) { return polka.meter == M_68 ? s % 3u == 0u : !(s & 1u); }
 /* ------------------------------------------------------------ the clock --- */
 static int pk_grand(void) { return polka.brk == BRK_DOWN || polka.brk == BRK_PLAIN_DOWN; }
 
@@ -866,6 +874,12 @@ static void polka_clock(uint32_t top)
             transport_req = 2;
         }
     }
+    if (!polka.s) {                                    /* X: the external keyboard's guests: back after their bars */
+        uint32_t i;
+        for (i = 0; i < NPART; i++)
+            if (!polka.guest_held[i] && polka.guest_bars[i])
+                polka.guest_bars[i]--;
+    }
     if (!polka.s) {                                    /* a bar line: what was asked for lands */
         polka.landed = (uint8_t)(polka.trans && polka.sec == PK_SONG && !top);
         polka.trans = 0;
@@ -906,7 +920,7 @@ static void polka_clock(uint32_t top)
 }
 
 /* ------------------------------------------------------------ the parts --- */
-typedef struct { uint8_t n, note[3], time, vel, slide, glide; } pk_ev_t;   /* slide: into the next note (the
+typedef struct { uint8_t n, note[3], time, vel, slide, glide, n2; } pk_ev_t;   /* n2 (X): a second 32nd */   /* slide: into the next note (the
                                                                          * trombone); glide: P_GLIDE while it does */
 
 static void pk_note(pk_ev_t *e, int32_t p, uint32_t vel)
@@ -1107,10 +1121,69 @@ static void pk_virt(const pk_hx_t *h, int32_t *m)
     }
 }
 
+/* X (Thomas, the Stammtisch): a 2nd voice (a third, sixth or tenth below the tune) keeps its whole line, as a good
+ * player would, and only steers round its tricky notes. Tricky: a 2nd, 7th or 9th against the tune (a tritone too,
+ * unless both are the chord's), a non-chord tone that rests (an eighth or longer) against the chord, or the 6th under
+ * the tune's root at a phrase's end (G under B-flat over B-flat). Its ways out, as a player picks them (pk_rand, so
+ * not always the same): hold the note before if it still sounds well with the tune; the nearest good note (a chord
+ * tone within a minor third, consonant with the tune: often the 5th, a fourth under it); now and then a third or
+ * sixth above the tune for a moment; and if nothing fits, a breath. t: the tune's pitch; prev: the voice's note
+ * before (0: none); 0 hold, -1 rest, else the pitch */
+static int pk_cons(const pk_hx_t *h, int32_t t, int32_t x)
+{
+    int32_t i = ((t - x) % 12 + 12) % 12;
+    if (i == 1 || i == 2 || i == 10 || i == 11)
+        return 0;
+    return i != 6 || (pk_is_ct_pitch(h, t) && pk_is_ct_pitch(h, x));
+}
+static int32_t pk_2nd(const pk_hx_t *h, int32_t x, int32_t t, int32_t prev, int beat, uint32_t n, uint32_t salt,
+                      int above)
+{
+    int32_t q, best = 0, up = 0;
+    uint32_t r = pk_rand(polka.song_bars * 8u + salt * 3u + 419u) % 20u;
+    int root_end = beat && polka.sec == PK_SONG && polka.song_bars % 4u == 3u &&
+                   !(((t - pk_tone(h, 0, t)) % 12 + 12) % 12) && !pk_is_ct_pitch(h, x);
+    if (t <= 0 || (pk_cons(h, t, x) && (n < 2u || pk_is_ct_pitch(h, x)) && !root_end))
+        return x;                                      /* (not tricky) */
+    if (prev > 0 && prev < t && pk_is_ct_pitch(h, prev) && pk_cons(h, t, prev) && r < 7u)
+        return 0;                                      /* hold the note before */
+    for (q = 1; q <= 3 && !best; q++) {                /* the nearest good note (below first) */
+        if (x - q < t && pk_is_ct_pitch(h, x - q) && pk_cons(h, t, x - q))
+            best = x - q;
+        else if (x + q < t && pk_is_ct_pitch(h, x + q) && pk_cons(h, t, x + q))
+            best = x + q;
+    }
+    for (q = 3; q <= 9 && !up && above; q++)           /* above the tune: a third .. a sixth, in notes, */
+        if ((q <= 4 || q >= 8) && pk_is_ct_pitch(h, t + q)) {   /* not in pitch: in the voice's own lane, the */
+            up = t + q;                                         /* octave nearest its own note */
+            while (up > x + 6)
+                up -= 12;
+            if (up == x || !pk_cons(h, t, up))
+                up = 0;
+        }
+    if (up && (r >= 17u || !best))
+        return up;
+    return best ? best : -1;                           /* (else a breath) */
+}
+
+/* X (Thomas): the key's 4th over the I chord (E-flat over B-flat) rubs against the accompaniment's fifth when it
+ * stands out: on a beat (step 0, 2, 4, 6; 6/8 its dotted quarters' and eighths' 1 and 4), or an eighth or longer.
+ * There, 7 times in 10 it becomes the nearest chord tone (the 3rd); short passing 4ths off the beat stay. n: the
+ * note's length in steps. 1: soften it */
+static int pk_soft4(const pk_hx_t *h, int32_t p, uint32_t s, uint32_t n, uint32_t salt)
+{
+    int32_t r = pk_tone(h, 0, p);
+    int beat = pk_beat(s);
+    if (h->fn != FN_I || ((p - r) % 12 + 12) % 12 != 5 || (!beat && n < 2u))
+        return 0;
+    return pk_rand(polka.song_bars * 16u + s + salt * 5u + 555u) % 10u < 7u;
+}
+
 /* a cell's note on step s over harmony h, `off` degrees from the tune: the pitch; 0 held; -1 a rest. A long note (a
  * dotted eighth or more) is a chord tone (the V with its seventh): one that is not moves to the nearest that is
  * (v0.31: no held sixth from the voices a third below, no held II); passing notes stay short. In HM_HOME the IV's
  * flat 7th is a quick passing note (a sixteenth) */
+static uint8_t pk_in2nd;                  /* (pk_cell_note: working out a 2nd voice's tune, not again) */
 static int32_t pk_cell_note(uint32_t cell, const pk_hx_t *h, uint32_t s, int32_t off, int32_t ct, uint32_t fill)
 {
     int32_t m[PK_STEPS], v, p;
@@ -1133,7 +1206,26 @@ static int32_t pk_cell_note(uint32_t cell, const pk_hx_t *h, uint32_t s, int32_t
         p = pk_ct_near(h, p);
     else if (n == 1u && h->mode == HM_HOME && h->fn == FN_IV && ((v + off) % 7 + 7) % 7 == 6)
         p--;
-    return pk_oct(p);
+    else if (pk_soft4(h, p, s, n, (uint32_t)off))
+        p = pk_ct_near(h, p);
+    p = pk_oct(p);
+    if (off < 0 && off % 7 && !pk_in2nd) {             /* (a 2nd voice, not an octave below: its tricky notes) */
+        int32_t t, pv = 0;
+        pk_in2nd = 1;
+        t = pk_cell_note(cell, h, s, 0, ct, fill);
+        for (k = s; k-- > 0;) {                        /* (its note before, as the line has it) */
+            int32_t w = pk_map(m, k);
+            if (w == PK_R)
+                break;
+            if (w != PK_H) {
+                pv = pk_cell_note(cell, h, k, off, ct, fill);
+                break;
+            }
+        }
+        pk_in2nd = 0;
+        p = pk_2nd(h, p, t, pv, pk_beat(s), n, s + (uint32_t)(-off) * 16u, 1);
+    }
+    return p;
 }
 
 /* a melody voice on step s: the tune `off` degrees away (0 the tune, -2 a third below, -7 an octave below, -9 a
@@ -1197,6 +1289,99 @@ static void pk_long(pk_ev_t *e, uint32_t s, int32_t c, int32_t base, uint32_t ve
         e->time = ST_TIE;
 }
 
+/* X: the clarinet's virtuoso runs less mechanical (every meter: 3/4 and 6/8 on the steps their bars keep). Now and then:
+ *  - a sixteenth split into two 32nds (RATCH x2, the second note in n2): a chromatic passing note between two notes
+ *    a whole step apart (C C# D), a scale step between wider ones, a neighbour on a repeated note;
+ *  - the run's last bar slides chromatically into its last note (G A-flat A | B-flat), the last two in 32nds;
+ *  - the bar before a run starts: a chromatic pickup in 32nds down into its first note (D D-flat C B | B-flat on 1);
+ *  - accents: the beats a little louder, the notes between a little softer.
+ * pk_rand by bar and step: the same each time a step asks */
+static int32_t pk_vnote(uint32_t s)
+{
+    return s < pk_len() ? pk_cell_note(C_VIRT, &polka.cur, s, 0, 0, 0) : 0;
+}
+static void pk_virt_shape(pk_ev_t *e, uint32_t cell, uint32_t s)
+{
+    uint32_t b = polka.song_bars, ph = b / 4u, j = b % 4u, runlen = 2u + (pk_rand(ph * 7u + 3u) & 1u), len = pk_len();
+    uint32_t r = pk_rand(b * 8u + s + 977u) % 100u;
+    int32_t p, q, d;
+    if (polka.sec != PK_SONG || pk_in_trans(s) >= 0)
+        return;
+    if (cell != C_VIRT) {                              /* the bar before a run: the chromatic pickup */
+        uint32_t nb = b + 1u;
+        if (j != 3u || !((nb / 4u) & 1u) || s + 2u < len || pk_arranging(PK_CLAR) || pk_rand(nb * 5u + 31u) % 100u >= 60u)
+            return;
+        p = pk_oct(pk_pitch(&polka.cur, pk_ct(&polka.cur, PK_ANCHOR, 0)));   /* the run's first note */
+        d = s + 2u == len ? 4 : 2;
+        pk_note(e, p + d, 92u);
+        e->n2 = (uint8_t)(p + d - 1);
+        return;
+    }
+    if (j >= runlen || pk_role(PK_CLAR) == AR_FILL)
+        return;
+    if (e->time == ST_TIE && s && !pk_beat(s) && s + 1u < len && r < 50u) {   /* an eighth: its second half two */
+        p = pk_vnote(s - 1u);                                                 /* 32nds, a chromatic way in */
+        q = pk_vnote(s + 1u);
+        if (p > 0 && q > 0) {
+            d = q > p ? 1 : q < p ? -1 : (r & 1u) ? 1 : -1;
+            if (q == p) {
+                pk_note(e, q + d, 90u);
+                e->n2 = (uint8_t)q;
+            } else {
+                pk_note(e, q - 2 * d, 90u);
+                e->n2 = (uint8_t)(q - d);
+            }
+        }
+        return;
+    }
+    if (e->time != ST_NOTE)
+        return;
+    e->vel = (uint8_t)(pk_oom(s) ? e->vel + 6u : !pk_beat(s) ? e->vel - 10u : e->vel - 4u);
+    if (j + 1u == runlen && pk_rand(ph * 13u + 7u) % 100u < 45u && s >= len / 2u) {   /* the chromatic slide home */
+        int32_t t = 0, n1, n2, ref = 0;
+        uint32_t k, kl = 0, st;
+        for (k = len; k-- > 0;)                        /* (the last note, and the notes just before it) */
+            if ((t = pk_vnote(k)) > 0) {
+                kl = k;
+                break;
+            }
+        if (t <= 0 || kl < 3u)
+            return;
+        n1 = pk_vnote(kl - 1u);
+        n2 = pk_vnote(kl - 2u);
+        st = n1 <= 0 ? kl : n2 > 0 ? kl - 2u : kl - 1u;   /* (three notes, or two in 6/8's swing, or none) */
+        if (st == kl || s < st || s > kl)
+            return;
+        for (k = st; k-- > 0;)                         /* (from the side the note before it is on) */
+            if ((ref = pk_vnote(k)) > 0)
+                break;
+        d = ref <= t ? 1 : -1;
+        if (s == kl)
+            return;
+        if (s + 1u == kl) {
+            e->note[0] = (uint8_t)(t - 2 * d);
+            e->n2 = (uint8_t)(t - d);
+        } else
+            e->note[0] = (uint8_t)(t - 3 * d);
+        return;
+    }
+    q = pk_vnote(s + 1u);
+    p = e->note[0];
+    if (q <= 0 || r >= 45u || s + 1u >= len)
+        return;
+    d = q - p;
+    if (d == 2 || d == -2)
+        e->n2 = (uint8_t)(p + d / 2);                  /* chromatic passing */
+    else if (d >= 3 && d <= 5)
+        e->n2 = (uint8_t)pk_scale_step(&polka.cur, p, 1);
+    else if (d <= -3 && d >= -5)
+        e->n2 = (uint8_t)pk_scale_step(&polka.cur, p, -1);
+    else if (!d)
+        e->n2 = (uint8_t)pk_scale_step(&polka.cur, p, 1);
+    else if (r < 12u)                                  /* a half step: the neighbour on the other side */
+        e->n2 = (uint8_t)pk_scale_step(&polka.cur, p, -d);
+}
+
 /* the clarinet: 1 long tones, 2 harmony above the tune, 3 the tune with runs, 4 more runs, 5 virtuoso runs every
  * other phrase (pk_virt). In the intro's last bar it plays the pickup run whatever its level */
 static void pk_clar(pk_ev_t *e, uint32_t lvl, uint32_t cell, uint32_t s)
@@ -1221,6 +1406,8 @@ static void pk_clar(pk_ev_t *e, uint32_t lvl, uint32_t cell, uint32_t s)
             cell = C_VIRT;
     }
     pk_melody(e, cell, s, 0, lvl == 2u, lvl >= 4u ? 2u : lvl == 3u ? 1u : 0u, 0, lvl >= 4u ? 104 : 100);
+    if (lvl == 5u)
+        pk_virt_shape(e, cell, s);
 }
 
 /* a little randomness: a hash of n and the PLAY count */
@@ -1273,6 +1460,35 @@ static const char *pk_acc_rhythm(uint32_t lvl, uint32_t k, int held)
 
 /* the accordion: 1 held chords, 2 off-beat chords, 3 bass notes and chords, 4 a third below the tune, 5 the tune in
  * thirds. On a lead-in, levels 2 and 3 run into the new third with the right hand, level 1 leans towards it */
+/* X (Thomas): the accordion's tune never needs to breathe: its notes join (legato, polka_set_level), each new key a
+ * little accented, and only the bellows turning round leaves a short gap: at the end of a bar with many notes (5 or
+ * more), else of every second bar (so every 4 to 8 notes), and the first note after it is pushed a little harder */
+static uint32_t pk_acc_notes(uint32_t lvl, uint32_t cell)
+{
+    uint32_t k, n = 0, len = pk_len();
+    int acc;
+    for (k = 0; k < len; k++)
+        n += pk_voice(cell, k, lvl == 4u ? -2 : 0, 0, lvl == 5u ? 1u : 0u, &acc) > 0;
+    return n;
+}
+static int pk_acc_turn(uint32_t lvl, uint32_t cell, uint32_t sb)
+{
+    return polka.sec == PK_SONG && ((sb & 1u) || pk_acc_notes(lvl, cell) >= 5u);
+}
+static void pk_acc_bellows(pk_ev_t *e, uint32_t lvl, uint32_t cell, uint32_t s)
+{
+    uint32_t len = pk_len();
+    if (polka.trans || pk_in_trans(s) >= 0)
+        return;
+    if (e->time == ST_NOTE)
+        e->vel = (uint8_t)(e->vel + (s == 0u && polka.song_bars && pk_acc_turn(lvl, polka.bar ? pk_cell_at(polka.bar - 1u) : cell, polka.song_bars - 1u)
+                                     ? 14u : 4u));
+    else if (e->time == ST_TIE && s + 2u >= len && pk_acc_turn(lvl, cell, polka.song_bars)) {
+        int acc;
+        if (s + 1u == len || pk_voice(cell, s + 1u, lvl == 4u ? -2 : 0, 0, lvl == 5u ? 1u : 0u, &acc) > 0)
+            e->time = ST_REST;                         /* (the bellows turn round) */
+    }
+}
 static void pk_acc(pk_ev_t *e, uint32_t lvl, uint32_t cell, uint32_t s, uint32_t bar)
 {
     int32_t t[3], j = pk_in_trans(s);
@@ -1281,6 +1497,7 @@ static void pk_acc(pk_ev_t *e, uint32_t lvl, uint32_t cell, uint32_t s, uint32_t
     const char *rh;
     if (lvl >= 4u) {
         pk_melody(e, cell, s, lvl == 4u ? -2 : 0, 0, lvl == 5u ? 1u : 0u, lvl == 5u, 90);
+        pk_acc_bellows(e, lvl, cell, s);
         return;
     }
     if (j >= 0) {                                      /* the lead-in */
@@ -1342,6 +1559,46 @@ static int32_t pk_bone_ct_from(const pk_hx_t *h, int32_t p, int32_t dir)   /* th
             return p + dir * i;
     return p;
 }
+/* X (Thomas: "we don't play ze Jazz in here"): the root up to the 4th or 5th in a phrase slides now and then; 4 or
+ * more quick notes in a row all going one way, now and then
+ * (about 1 in 2) the trombone slides them: the first note, then a slow glissando straight to the last, held. The
+ * steps it arrives on: pk_bone_gl (pk_bone: the slide into it, P_GLIDE slow) */
+static uint8_t pk_bone_gl;
+static void pk_bone_gliss(const pk_hx_t *h, int32_t *out)
+{
+    uint32_t k = 0, e, i;
+    while (k < PK_STEPS) {
+        int32_t d = 0;
+        for (e = k + 1u; e < PK_STEPS && out[k] < PK_H && out[e] < PK_H; e++) {
+            int32_t dd = out[e] > out[e - 1u] ? 1 : out[e] < out[e - 1u] ? -1 : 0;
+            if (!dd || (d && dd != d))
+                break;
+            d = dd;
+        }
+        int32_t to = e - k >= 4u ? pk_ct_near(h, out[e - 1u]) : 0;   /* (the last note, held: a chord tone) */
+        if (e - k >= 4u && (to - out[k]) * d > 2 && pk_rand(polka.song_bars * 8u + k + 917u) % 2u == 0u) {
+            out[k + 1u] = to;                          /* (straight to the last note) */
+            for (i = k + 2u; i < e; i++)
+                out[i] = PK_H;
+            pk_bone_gl |= (uint8_t)(1u << (k + 1u));
+            k = e;
+        } else
+            k = e > k + 1u ? e - 1u : k + 1u;
+    }
+    for (k = 0; k + 1u < PK_STEPS; k++) {              /* the root up to the 4th or the 5th, now and then (1 in 3) */
+        int32_t d;
+        if (out[k] >= PK_H || ((out[k] - pk_tone(h, 0, out[k])) % 12 + 12) % 12)
+            continue;
+        for (e = k + 1u; e < PK_STEPS && out[e] == PK_H; e++)
+            ;
+        if (e >= PK_STEPS || out[e] >= PK_H || ((pk_bone_gl >> e) & 1u))
+            continue;
+        d = out[e] - out[k];
+        if ((d == 5 || d == 7) && pk_rand(polka.song_bars * 8u + k + 1931u) % 3u == 0u)
+            pk_bone_gl |= (uint8_t)(1u << e);
+    }
+}
+
 /* the bar's line (a 4/4 cell's 8 steps: pitches, PK_H, PK_R) over harmony h */
 static void pk_bone_line(uint32_t cell, const pk_hx_t *h, uint32_t b, int32_t *out)
 {
@@ -1385,10 +1642,23 @@ static void pk_bone_line(uint32_t cell, const pk_hx_t *h, uint32_t b, int32_t *o
             x -= 12;
         while (x < 45)
             x += 12;
+        if (!lead) {                                   /* X: its tricky notes (pk_2nd; no climbing over the */
+            int32_t y = pk_2nd(h, x, pk_oct(pk_pitch(h, m[k])), k && out[k - 1u] == PK_R ? 0 : bp, !(k & 1u), dur,
+                               k + 200u, 0);           /* clarinet, it is a trombone) */
+            if (y <= 0) {
+                out[k] = y ? PK_R : PK_H;
+                tp = m[k];
+                continue;
+            }
+            x = y;
+        }
         out[k] = x;
         bp = x;
         tp = m[k];
     }
+    pk_bone_gl = 0;
+    if (!lead)
+        pk_bone_gliss(h, out);
 }
 /* a slide into the note on step s (the line's l): b 2 now and then on an "oom", b 3 on half the strong beats */
 static int pk_bone_slides(uint32_t b, uint32_t s, uint32_t bar, const int32_t *l)
@@ -1400,10 +1670,52 @@ static int pk_bone_slides(uint32_t b, uint32_t s, uint32_t bar, const int32_t *l
     v = pk_map(l, s);
     return v < PK_H && r < (b == 3u ? 128u : 64u);
 }
+/* X (Thomas): a lead-in (the knob turned before the bar's last two beats, or its last) is now and then (4 in 10) the
+ * trombone's low V sliding up into the new chord's root on the bar line, louder as it goes; bar sb's lead-in */
+static int pk_bone_v1(uint32_t sb)
+{
+    return polka.sec == PK_SONG && pk_rand(sb * 7u + 4441u) % 10u < 4u;
+}
+/* X: a slide (pk_bone_gl, on the line's 4/4 steps) arrives on the meter's step s: 3/4 and 6/8 by pk_map's steps (3/4's
+ * dropped beat 2: a note carried on to step 2) */
+static int pk_gl_at(uint32_t s, const int32_t *l)
+{
+    static const int8_t M34[6] = {0, 1, 4, 5, 6, 7};
+    static const int8_t M68[12] = {0, -1, 1, -1, 2, 3, 4, -1, 5, -1, 6, 7};
+    int32_t src;
+    if (s >= pk_len())
+        return 0;
+    src = polka.meter == M_34 ? M34[s] : polka.meter == M_68 ? M68[s] : (int32_t)s;
+    if (src < 0)
+        return 0;
+    if ((pk_bone_gl >> src) & 1u)
+        return 1;
+    return polka.meter == M_34 && s == 2u && l[4] == PK_H && (pk_bone_gl & 0x0Cu);
+}
 static void pk_bone(pk_ev_t *e, uint32_t b, uint32_t cell, uint32_t s, uint32_t bar)
 {
     int32_t l[PK_STEPS], j = pk_in_trans(s), v, nv;
     uint32_t len = pk_len();
+    if (j >= 0 && pk_bone_v1(polka.song_bars)) {   /* X: low V, sliding up into the new root */
+        int32_t r = pk_tone(&polka.tgt, 0, pk_bone_centre(&polka.tgt)), lv = r - 5;
+        uint32_t last = polka.trans == 2u ? 3u : 1u;
+        if (lv < 45)
+            lv += 12, r += 12;
+        if (j == 0)
+            pk_note(e, lv, 84);
+        else if ((uint32_t)j == last) {
+            pk_note(e, r, 124);                        /* (louder as it slides: bravado) */
+            e->glide = PK_GLISS;
+        } else
+            e->time = ST_TIE;
+        if ((uint32_t)j + 1u == last)
+            e->slide = 1;
+        return;
+    }
+    if (s == 0u && polka.landed && polka.song_bars && pk_bone_v1(polka.song_bars - 1u)) {
+        e->time = ST_TIE;                              /* (still on the root it slid to) */
+        return;
+    }
     if (j >= 0) {                                      /* the lead-in: into the new third */
         int32_t p = pk_run(&polka.cur, pk_tone(&polka.tgt, 2, pk_bone_centre(&polka.tgt)), polka.lead_dir, (uint32_t)j);
         if (p)
@@ -1457,11 +1769,13 @@ static void pk_bone(pk_ev_t *e, uint32_t b, uint32_t cell, uint32_t s, uint32_t 
             n++;
         if (n >= (polka.meter == M_68 ? 4u : 3u) && !pk_is_ct_pitch(&polka.cur, v))
             v = pk_ct_near(&polka.cur, v);             /* (a long note in this meter: a chord tone) */
-        pk_note(e, v, in ? 104 : 92);
-        if (in && b == 3u)
+        int gl = pk_gl_at(s, l), gl_from = pk_gl_at(s + n, l);   /* (n: past its held steps) */
+        pk_note(e, v, gl ? 124 : gl_from ? 84 : in ? 104 : 92);   /* (X: louder as it slides up: bravado) */
+        if ((in && b == 3u) || gl)
             e->glide = PK_GLISS;
     }
-    if (v != PK_R && nv < PK_H && pk_bone_slides(b, s + 1u, bar, l))
+    if (v != PK_R && nv < PK_H && (pk_bone_slides(b, s + 1u, bar, l) ||
+                                   pk_gl_at(s + 1u, l)))
         e->slide = 1;                                  /* (this note, or held, slides into the next) */
 }
 
@@ -1502,7 +1816,13 @@ static void pk_horn(pk_ev_t *e, uint32_t lvl, uint32_t cell, uint32_t s)
     else if (pk_pah(s))                                /* (6/8: pa-pa, the second softer) */
         pk_note(e, pk_horn_pah(&polka.cur), polka.meter == M_68 && (s == 4u || s == 10u) ? 70 : 80);
     else if (lvl == 3u && s + 1u == len && !polka.trans)
-        pk_note(e, pk_horn_pah(&polka.cur) - 2, 70);   /* a pickup into the next "pah" */
+    {                                                  /* a pickup into the next "pah"; X: over the I not so */
+        int32_t pah = pk_horn_pah(&polka.cur), pu = pah - 2;   /* often the key's 4th (E-flat into F): then now and */
+        uint32_t r = pk_rand(polka.song_bars * 3u + 71u) % 4u; /* then the semitone below, or the step above */
+        if (polka.cur.fn == FN_I && ((pu - pk_tone(&polka.cur, 0, pu)) % 12 + 12) % 12 == 5 && r)
+            pu = r == 1u ? pah - 1 : pah + 2;
+        pk_note(e, pu, 70);
+    }
     else
         e->time = ST_REST;
 }
@@ -1784,10 +2104,10 @@ static int pk_ending_event(pk_ev_t *e, uint32_t ins, uint32_t lvl, uint32_t bar,
 /* the step of instrument ins at step s of bar `bar` of the section */
 static pk_ev_t polka_event(uint32_t ins, uint32_t bar, uint32_t s)
 {
-    pk_ev_t e = {0, {0, 0, 0}, ST_REST, 0, 0, 0};
+    pk_ev_t e = {0, {0, 0, 0}, ST_REST, 0, 0, 0, 0};
     uint32_t lvl = polka.level[ins], cell;
-    if (!lvl || polka.sec == PK_IDLE)
-        return e;
+    if (!lvl || polka.sec == PK_IDLE || polka.guest_held[ins] || polka.guest_bars[ins])
+        return e;                                      /* (X: a guest on the external keyboard plays its part) */
     if (polka.sec == PK_OUTRO && pk_ending_event(&e, ins, lvl, bar, s))
         return e;
     if (polka.sec == PK_BREAK) {
@@ -1844,6 +2164,8 @@ static void pk_write(step_t *st, const pk_ev_t *e)
     st->vel = e->vel;
     if (e->slide)
         st->flags |= SF_SLIDE;
+    if (e->n2 && e->time == ST_NOTE)
+        step_set_ratchet(st, 2u);
 }
 
 /* the intro's crescendo: the velocity of bar `bar` */
@@ -1854,6 +2176,55 @@ static void pk_intro_vel(pk_ev_t *e, uint32_t bar)
                            100u);
 }
 
+/* X (Thomas): the leading tone resolves, in either of two ways (both in play, so it is not always the same). The
+ * baritone or the trombone on the old chord's note a semitone under the new root (A over F7 going to B-flat) must not
+ * leap to the new chord's third (D: it sounds like a major 7th falling to the 3rd). Before the bar line, when the change
+ * is known (1 in 2): it leaves the A on the bar's last sixteenth for the old chord's fifth or seventh next to the new
+ * third (C or E-flat, then D is fine). On the new chord, if its first note would leap from the A to the third: it goes
+ * up to the root (B-flat) or now and then (1 in 3) down to the fifth (F) instead */
+static void pk_resolve_lt(pk_ev_t *e, uint32_t i)
+{
+    int32_t p = e->time == ST_NOTE && e->n == 1u ? e->note[0] : polka.last_n[i], n, r;
+    if (!p || polka.sec == PK_IDLE || !(i == PK_HORN || (i == PK_ACC && polka.bone)))
+        return;
+    if (polka.s + 1u == pk_len() && polka.sec == PK_SONG) {                    /* (the bar's last sixteenth: start somewhere else) */
+        pk_hx_t nh = polka.cur;
+        int32_t t3, a, b;
+        if (polka.trans || polka.req_pos == polka.pos || e->time == ST_REST)
+            return;
+        nh.fn = (int8_t)pk_pos_fn(polka.req_pos);
+        nh.reg = (int8_t)pk_pos_reg(polka.req_pos);
+        if (pk_tone(&nh, 0, p + 1) != p + 1 || pk_rand(polka.song_bars * 3u + i + 389u) & 1u)
+            return;
+        t3 = pk_tone(&nh, 2, p);
+        a = t3 - 2;                                    /* (the old fifth, C) */
+        b = t3 + 1;                                    /* (the old seventh, E-flat) */
+        a = pk_is_ct_pitch(&polka.cur, a) ? a : 0;
+        b = pk_is_ct_pitch(&polka.cur, b) ? b : 0;
+        if (a && b)
+            a = pk_rand(polka.song_bars + i + 77u) & 1u ? a : b;
+        else if (!a)
+            a = b;
+        if (a) {
+            pk_note(e, a, 84);
+            e->slide = 0;
+        }
+        return;
+    }
+    if (e->time != ST_NOTE || e->n != 1u || !polka.last_n[i] ||
+        (polka.last_fn[i] == polka.cur.fn && polka.last_key[i] == polka.cur.key))
+        return;                                        /* (only its first note on a new chord) */
+    p = polka.last_n[i];
+    n = e->note[0];
+    r = pk_tone(&polka.cur, 0, p + 1);                 /* (the new root nearest above the old note) */
+    if (r != p + 1 || ((n - pk_tone(&polka.cur, 2, n)) % 12 + 12) % 12)
+        return;
+    e->note[0] = (uint8_t)(pk_rand(polka.song_bars * 5u + i + 613u) % 3u ? r : r - 5);
+}
+
+#ifdef POLKA_TEST_HASH
+static uint32_t polka_test_hash;           /* every step the band writes, hashed (tests/polka_ui_test.c: TimeWarp) */
+#endif
 /* seq.c seq_tick: step t->seq_idx of track t has just started (top: PLAY's first); write it, and the next one */
 static __attribute__((noinline)) void polka_step(track_t *t, uint32_t top)
 {
@@ -1864,7 +2235,20 @@ static __attribute__((noinline)) void polka_step(track_t *t, uint32_t top)
     e = polka_event(i, polka.bar, polka.s);
     pk_event_after(&e, i, polka.bar, polka.s);
     pk_intro_vel(&e, polka.bar);
+    pk_resolve_lt(&e, i);
     pk_write(&t->step[t->seq_idx % NSTEP], &e);
+    polka.n2[i][t->seq_idx & 1u] = e.n2;
+#ifdef POLKA_TEST_HASH
+    polka_test_hash = polka_test_hash * 1000003u ^ (i | (uint32_t)e.time << 2 | (uint32_t)e.note[0] << 8 |
+                                                    (uint32_t)e.vel << 16 | (uint32_t)e.n2 << 24);   /* (the tests) */
+#endif
+    if (e.time == ST_NOTE) {
+        polka.last_n[i] = e.note[0];
+        polka.last_fn[i] = polka.cur.fn;
+        polka.last_key[i] = polka.cur.key;
+    }
+    else if (e.time == ST_REST)
+        polka.last_n[i] = 0;
     if (i == PK_ACC && polka.bone && e.time == ST_NOTE)
         t->p[P_GLIDE] = e.glide;                       /* (the trombone's slow glissando: while it slides in) */
     if (e.time == ST_NOTE) {
@@ -1885,10 +2269,21 @@ static __attribute__((noinline)) void polka_step(track_t *t, uint32_t top)
     pk_event_after(&e, i, nb, ns);
     pk_intro_vel(&e, nb);
     pk_write(&t->step[(t->seq_idx + 1u) % len % NSTEP], &e);
+    polka.n2[i][((t->seq_idx + 1u) % len) & 1u] = e.n2;
+}
+
+/* seq.c seq_ratchet: a RATCH repeat of step s is due: the band's second 32nd, if it wrote one */
+static void polka_rep(track_t *t, const step_t *s)
+{
+    uint32_t i = trk_index(t);
+    uint8_t n = i < NPART ? polka.n2[i][t->seq_idx & 1u] : 0u;
+    if (polka.on && n)
+        ((step_t *)s)->note[0] = n;
 }
 
 /* ------------------------------------------------------- the transport --- */
 /* PLAY stopped: the intro, from the top */
+static void tw_record_arm(void);
 static void polka_start(void)
 {
     uint32_t i;
@@ -1912,6 +2307,9 @@ static void polka_start(void)
         polka.intro_next = (uint8_t)((polka.intro_next + 1u) % PK_NINTRO);
     }
     polka.sec = PK_INTRO;
+    for (i = 0; i < NPART; i++)                        /* (X: nothing from the song before: TimeWarp replays it */
+        polka.last_n[i] = 0;                           /* note for note) */
+    tw_record_arm();
     transport_req = 1;
 }
 /* PLAY while playing: the next outro from the next bar line (after a break: when it is over) */
@@ -2002,7 +2400,7 @@ static void polka_set_level(uint32_t ins, uint32_t lvl)
     }
     polka.level[ins] = (uint8_t)lvl;
     legato = ins == PK_CLAR || ins == PK_ACC || lvl == 1u || lvl >= 4u;
-    t->p[P_SGATE] = (int16_t)(ins == PK_TUBA ? 84 : legato ? 120 : 90);   /* (the tuba short: the oom punches) */
+    t->p[P_SGATE] = (int16_t)(ins == PK_TUBA ? 100 : ins == PK_ACC && lvl < 4u ? 127 : legato ? 120 : 90);   /* (the tuba: X a little longer, its patch punches) */
 }
 
 /* an instrument's volume, 0 .. 100: 80 its v0.21 level, 100 +6 dB (the tuba is at the top already), lower 0.3 dB a
@@ -2136,3 +2534,4 @@ static void polka_band(void)
 }
 
 #include "polka_sound.c"                  /* the singer, the claps, "Hey!", "Prost!" (v0.4) */
+#include "polka_tw.c"                     /* X: TimeWarp: the song logged as played, and replayed */

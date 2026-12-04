@@ -1096,6 +1096,7 @@ static __attribute__((noinline)) void seq_audition(void)
 
 /* RATCH: the next part of the playing step once the sequencer is that far into it (seq_step played the first).
  * The step is read again: an edit to fewer parts (or another source in a song) ends the repeats */
+static void polka_rep(track_t *t, const step_t *s);
 static __attribute__((noinline)) void seq_ratchet(track_t *t, uint32_t period)
 {
     const step_t *s = &seq_steps(t)[t->seq_idx];
@@ -1107,6 +1108,7 @@ static __attribute__((noinline)) void seq_ratchet(track_t *t, uint32_t period)
     if (t->seq_pos < (hits - t->rat_left) * (step_samples(t, period, t->seq_idx) / hits))
         return;
     t->rat_left--;
+    polka_rep(t, s);
     seq_step(t, s, t->seq_idx, period, SEQ_REP);
 }
 
@@ -1470,6 +1472,16 @@ static void events_block(uint32_t n)
         } else
             midi_event(st, ch, d1, d2);
     }
+#if POLKA_FM
+    {                                                 /* X: TimeWarp (polka_tw.c): the controls logged or replayed, */
+        uint32_t m;                                   /* before the parts play this block */
+        polka_tw_block();
+        tw.inj = 1;
+        while ((m = polka_tw_midi()) != 0u)
+            midi_event(m & 0xF0u, m & 0x0Fu, (m >> 8) & 0x7Fu, (m >> 16) & 0x7Fu);
+        tw.inj = 0;
+    }
+#endif
     if (clock_mode) {
         seq_n = 0;
         if (song.playing) {

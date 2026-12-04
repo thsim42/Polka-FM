@@ -36,7 +36,7 @@ int main(int argc, char **argv)
     const char *sp = script;
     uint32_t i, f, frames = 0, vmax = 0, clips = 0, bars = 0, stopped_at = 0, max_frames = 200u * FS;
     int32_t peak = 0, late = -3;
-    static uint32_t held_bad, scale_bad;
+    static uint32_t held_bad, scale_bad, chrom;
     FILE *w;
     if (argc < 2 || !(w = fopen(argv[1], "wb"))) {
         fprintf(stderr, "usage: polka_render OUT.wav [SCRIPT]\n");
@@ -157,13 +157,17 @@ int main(int argc, char **argv)
                     held[i] = 1;
                     sec[i] = polka.sec;
                     start_ct[i] = start_ok[i] = 1;
+                    uint32_t lv = i == PK_ACC && polka.bone && pk_in_trans(polka.s) >= 0;   /* (X: the trombone's low V on
+                                                                                     a lead-in, held, sliding into the root) */
                     for (k = 0; k < st->n; k++) {
-                        start_ct[i] &= (uint32_t)pk_is_ct_pitch(&polka.cur, st->note[k]);
+                        start_ct[i] &= (uint32_t)pk_is_ct_pitch(&polka.cur, st->note[k]) | lv;
                         pk_hx_t hf = polka.cur;   /* (HM_HOME: over the IV its flat 7th as a quick passing note) */
                         hf.mode = polka.cur.mode == HM_HOME ? HM_FOLLOW : polka.cur.mode;
                         start_ok[i] &= (uint32_t)(pk_in_key(&polka.cur, st->note[k]) || pk_in_key(&hf, st->note[k]));
                     }
-                    if (polka.sec == PK_SONG && pk_in_trans(polka.s) < 0 && !start_ok[i] && !(i == PK_ACC && polka.level[i] == 6u)) {
+                    if (polka.sec == PK_SONG && pk_in_trans(polka.s) < 0 && !start_ok[i] && i == PK_CLAR && polka.level[i] == 5u)
+                        chrom++;                    /* (X: the virtuoso runs' chromatic passing notes, pickups, slides) */
+                    else if (polka.sec == PK_SONG && pk_in_trans(polka.s) < 0 && !start_ok[i] && !(i == PK_ACC && polka.level[i] == 6u)) {
                         scale_bad++;
                         if (getenv("NOTES"))
                             printf("out of the chord's scale, part %u\n", i);
@@ -232,8 +236,8 @@ int main(int argc, char **argv)
     wav_hdr(w, frames);
     fclose(w);
     printf("polka %s: %.1f s, %u song bars, %u breaks (landed %s), key %s, peak %d, clips %u, voices at most %u, "
-           "stopped %s, voices left %u, held non-chord tones %u, out of scale %u\n", POLKA_METER_NAME[meter], frames / (double)FS, bars, breaks,
+           "stopped %s, voices left %u, held non-chord tones %u, out of scale %u (clarinet's chromatic notes %u)\n", POLKA_METER_NAME[meter], frames / (double)FS, bars, breaks,
            landed_ok ? "ok" : "WRONG", polka_key_name(polka.key), peak, clips, vmax, stopped_at ? "yes" : "NO",
-           voices_now(), held_bad, scale_bad);
+           voices_now(), held_bad, scale_bad, chrom);
     return clips || vmax > NVOICE || !stopped_at || voices_now() || peak < 1000 || !landed_ok || held_bad || scale_bad;
 }
