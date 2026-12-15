@@ -47,7 +47,7 @@
  * plays at most 3 notes: 6 at most, the release tails in the 2 left. polka.on is 0 until polka_ui.c turns the band
  * on: the host tests and Felucca's own sequencer behave as before. */
 
-#define POLKA_VERSION "0.6"              /* (the installer page shows it: .github/workflows/build.yml) */
+#define POLKA_VERSION "1.0"              /* (the installer page shows it: .github/workflows/build.yml) */
 
 enum { PK_CLAR, PK_ACC, PK_HORN, PK_TUBA };
 enum { PK_IDLE, PK_INTRO, PK_SONG, PK_OUTRO, PK_BREAK };
@@ -471,10 +471,6 @@ static const pk_mop_t PK_PLAN[2][3][16] = {
          MO(M, 0, 0), MO(CAD, 0, 1)},
     },
 };
-#ifndef PK_SCHOOL
-#define PK_SCHOOL 1
-#endif
-#if PK_SCHOOL
 /* Polka school (Version X): the motif from what real tunes do (polka-fm-x/polka-school/: ~5,000 German folk tunes in
  * 2/4, 3/4, 6/8, the Essen collection, and the polka literature). A motif is a rhythm that comes back (the bar four
  * bars on keeps its rhythm in ~40 % of tunes, its notes in ~15 %), a skeleton of chord tones on the beats (86 %
@@ -561,55 +557,6 @@ static void pk_motif_gen(uint32_t id, uint32_t mode, uint32_t half, uint8_t *m)
         }
     }
 }
-#else
-/* the motif's rhythms: x a note, - held, . a rest (the strong steps 0 and 4 always a note); minor: longer notes */
-static const char PK_MRHY[8][9] = {"x-x-x-x-", "xxx-x-x-", "x-xxx-x-", "x-x-xxx-", "x.x.x---", "xxxxx-x-",
-                                   "x--xx-x-", "x-x-x---"};
-static const char PK_MRHY_MIN[6][9] = {"x---x---", "x-x-x---", "x---x-x-", "x--xx---", "x-x-x-x-", "x---xxx-"};
-static uint32_t pk_rand(uint32_t n);
-/* motif bar `id` (major: up or down, steps, a chord-tone leap now and then; minor: falling, sighs (a note, then the
- * step below), and in the harmonic minor now and then the run down from the tonic through the augmented second:
- * G F-sharp E-flat D in G minor) */
-static void pk_motif_gen(uint32_t id, uint32_t mode, uint32_t half, uint8_t *m)
-{
-    static const uint8_t AUG2[PK_STEPS] = {T(0), PK_H, DN, PK_H, DN, PK_H, T(-1), PK_H};
-    uint32_t r = pk_rand(id * 977u + 11u + half * 0u), s, minor = mode >= HM_NAT;
-    const char *rh = minor ? PK_MRHY_MIN[r % 6u] : PK_MRHY[r % 8u];
-    int32_t a = minor ? (int32_t)((r >> 4) % 3u) : (int32_t)((r >> 4) % 4u) - 1, d = minor ? -1 : (r >> 7) & 1u ? 1 : -1;
-    if (mode == HM_HARM && (r >> 9) % 3u == 0u) {
-        for (s = 0; s < PK_STEPS; s++)
-            m[s] = AUG2[s];
-        return;
-    }
-    for (s = 0; s < PK_STEPS; s++) {
-        uint32_t c = (r >> (12u + 2u * s)) & 3u;
-        if (rh[s] == '-')
-            m[s] = PK_H;
-        else if (rh[s] == '.')
-            m[s] = PK_R;
-        else if (s == 0u)
-            m[s] = (uint8_t)T(a);
-        else if (s == 4u) {
-            int32_t b = a + d * (1 + (int32_t)((r >> 10) & 1u));
-            if (b > 3 || b < -2)
-                b = a - d;
-            a = b;
-            m[s] = (uint8_t)T(a);
-        } else if (minor)
-            m[s] = c == 3u ? PS : DN;                  /* the sigh */
-        else if (c <= 1u)
-            m[s] = d > 0 ? UP : DN;
-        else if (c == 2u)
-            m[s] = PS;
-        else {
-            int32_t b = a + d;
-            if (b <= 3 && b >= -2)
-                a = b;
-            m[s] = (uint8_t)T(a);
-        }
-    }
-}
-#endif
 /* the period bar b of the section lies in: its number P, the bar in it, its length */
 static void pk_period(uint32_t b, uint32_t *P, uint32_t *pb, uint32_t *L)
 {
@@ -638,7 +585,7 @@ static const uint8_t *pk_motif_bar(int fill)
     id = polka.motif_n * 16u + ((P >> 1) & 1u) * 2u;
     two = (pk_rand(id * 31u + 7u) % 3u) == 0u;
     op = &PK_PLAN[two][L == 8u ? 0 : L == 12u ? 1 : 2][pb];
-    pk_motif_gen(id + (two ? op->half : 0u) * 101u * (1u - PK_SCHOOL), mode, two ? op->half : 0u, mo);
+    pk_motif_gen(id, mode, two ? op->half : 0u, mo);
     for (s = 0; s < PK_STEPS; s++) {
         uint8_t c = mo[s];
         switch (op->op) {
@@ -659,7 +606,6 @@ static const uint8_t *pk_motif_bar(int fill)
             break;
         case MO_HALF:
         case MO_CAD:
-#if PK_SCHOOL
             if (mode < HM_NAT) {                       /* the cadence formulas the tunes use */
                 static const uint8_t CAD[4][PK_STEPS] = {
                     {T(1), PK_H, PS, PK_H, T(0), PK_H, PK_R, PK_R},        /* 3 2 1 (the commonest ending) */
@@ -681,7 +627,6 @@ static const uint8_t *pk_motif_bar(int fill)
                     o[s] = T(-1);
                 break;
             }
-#endif
             o[s] = s < 4u ? c : s == 4u ? (op->op == MO_CAD ? T(0) : T(1)) : s < 6u ? PK_H : PK_R;
             break;
         default:
@@ -1066,12 +1011,10 @@ static void pk_resolve(uint32_t cell, const pk_hx_t *h, int32_t ct, uint32_t fil
     const uint8_t *cc = pk_codes(cell);
     if ((cell == C_MOTIF || cell == C_MFILL) && pk_mplain && fill)
         fill = 0;                                      /* (X: the motif first plain, the runs as it develops) */
-#if PK_SCHOOL
     /* Polka school: runs where tunes put them: the bar before a phrase's end (the 3rd of 4), and at the busier
      * levels also the 2nd; elsewhere the motif keeps its own rhythm, so the tune can be recognised when it returns */
     if ((cell == C_MOTIF || cell == C_MFILL) && fill && pk_mpb % 4u != 2u && !(fill >= 2u && pk_mpb % 4u == 1u))
         fill = 0;
-#endif
     for (s = 0; s < PK_STEPS; s++) {
         int32_t c = cc[s];
         if (c >= PK_H)

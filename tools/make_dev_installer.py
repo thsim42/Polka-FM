@@ -161,7 +161,7 @@ REBRAND = [
       if (k === "done") { $("bar").value = 100; sayK("done"); }
     };""", "@STEP@"),
     ('beta: "Felucca 1.0 is a field-testing release; please report problems on GitHub.',
-     'beta: "Polka-FM is a test build of a fork of Felucca; report problems at github.com/thsim42/Polka-FM.'),
+     'beta: "Polka-FM is a fork of Felucca; report problems at github.com/thsim42/Polka-FM.'),
 ]
 
 

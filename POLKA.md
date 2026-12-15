@@ -1,4 +1,4 @@
-# Polka-FM controls (v0.6, release candidate)
+# Polka-FM controls (1.0)
 
 Polka-FM turns the FM-1 into a four-piece polka band: **tuba, baritone horn, accordion (or trombone) and clarinet**,
 with a singer on the keys and a beer tent that claps along. No menus, no pages. Turn it on, pick a meter, press PLAY.
@@ -216,6 +216,21 @@ longer stands out on the beats.
 - The keys light up with the notes of every instrument at level 4 or 5 (just for show), folded into F3 .. G5; while
   the singer sings, with her own keys instead.
 
+## The tunes (1.0: Polka School)
+
+The soloist's tunes follow what real tunes do (about 5,000 German folk tunes in 2/4, 3/4 and 6/8, and the polka
+literature; only their statistics are in the firmware, no tune):
+
+- **A rhythm that comes back**: each motif takes a polka rhythm cell (the 16th-8th "hop", ta-ta-TA repeated notes,
+  dotted figures, plain eighths ..; the waltz has its own), a busy bar then a calmer one, so you recognise the tune
+  when it returns while its notes vary.
+- **Chord tones on the beats**, the tune often starting on the 5th; between the beats broken chords, repeated notes,
+  passing and neighbour notes.
+- **Real endings**: 3-2-1, a dotted 3. 2 | 1, the polka's rising 5-6-7 | 8, or 3-2-7 | 1; half closes on the 5th or
+  the 3rd at the middle of a phrase; now and then an eighth pickup into the next phrase.
+- **Runs where tunes put them**: the clarinet's runs in the bar before a phrase's end (at levels 4 and 5 also the
+  one before that), not everywhere. The virtuoso runs at level 5 are as before.
+
 ## The tunes and the turns (v0.5)
 
 - The soloist's tune is a **motif** of one or two bars, developed over a period of 8, 12 or 16 bars: repeated, moved
@@ -227,6 +242,18 @@ longer stands out on the beats.
   of a period, turns of two bars in the second, everyone on its last bar, and a fill only at a phrase's end by the
   one who leads next. While one leads the others hold long tones (the baritone its oom-pah). The others, below their
   top level, do their own thing as before.
+
+## What changed in 1.0 (the first release)
+
+- **Polka School melodies** (above): tunes with a rhythm that comes back, real cadences, runs before phrase ends.
+- **The installer's cow** no longer stops at ~45 % and jumps to the end: it walks on as soon as the FM-1 goes quiet
+  to write its flash (it never asks for the image's last bytes), and trots the last bit in 1.5 s. The page's log
+  shows the time of each step.
+- **FM-1 optimisation pass**: the band's own logic measured at about 3 % of the audio time on average (its busiest
+  step, a bar line with all four parts, about one audio block's worth); the singer's engine state moved from RAM to
+  the pool (about 1 KB more RAM headroom); the old melody generator removed. The sound is bit-for-bit the same as
+  before the pass.
+- Everything from the v0.6 release candidate below.
 
 ## What changed in v0.6 (release candidate)
 

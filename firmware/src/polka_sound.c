@@ -40,7 +40,8 @@ typedef struct {                          /* X: one copy of a recorded shout: wh
     int32_t pred, idx;
     int16_t s0, s1;                       /* the samples either side of ph */
 } ps_copy_t;
-static track_t ps_trk;                    /* the formant engine's parameters for each call (only p[] is read) */
+/* the formant engine's parameters for each call (only p[] is read; 1.0: in the pool, zeroed at boot, ~1 KB of RAM back) */
+static track_t ps_trk __attribute__((section(".pool")));
 static struct {
     /* the singer */
     uint32_t keys;                        /* the keys held (as fm1_in.notes) */
