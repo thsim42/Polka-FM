@@ -6,7 +6,7 @@
   tools/build.py [--release X.Y[-suffix]]
 
 Outputs in build/: felucca.bin (app), loader/ota.bin (update loader),
-felucca.fwsc (package). A release build (--release X.Y) writes felucca-X.Y.fwsc and a folder
+felucca.fwsc (package). A release build (--release X.Y) writes polka-fm-X.Y.fwsc and a folder
 release-X.Y/ with the package, the app, SHA256SUMS, the sample attribution and the licence files.
 See BUILDING.md for the toolchain and the SDK.
 
@@ -49,7 +49,11 @@ SDK_SHA256 = {
     "cfg/eq_cfg_hw.bin": "41167491bffed4651750719c973d2758adeb9021a5670d02d6a53c85ed80ea7d",
 }
 
-PRODUCT = "FM-1_900"                # package identity; release builds are FM-1_9XY
+# Package identity: Polka-FM's own number, FM-1_976552 ("POLKA" on a phone keypad), then the version's digits
+# (1.0 -> FM-1_97655210, 1.01 -> FM-1_976552101), so that the Firmware Hub can tell Polka-FM from other Felucca forks.
+# Every build gets it, from POLKA_VERSION in firmware/src/polka.c; a release build (--release X.Y) must match it.
+POLKA_ID = "FM-1_976552"
+PRODUCT = None                      # set in main()
 VERSION = None                      # FELUCCA_VERSION for release builds (default: firmware/src/felucca.c)
 # FELUCCA_CPU2 (firmware/src/felucca.c), unset or 1, the default (1.6.1): the second core is built in, its entry and
 # stacks (firmware/bsp/chip/fm1_cpu1.S) linked and its waiting loop (.c1_text) checked; MENU > SYSTEM > 2ND CORE starts it
@@ -389,17 +393,22 @@ def mmio_check():
 def main():
     global PRODUCT, VERSION
     ap = argparse.ArgumentParser()
-    ap.add_argument("--release", metavar="X.Y", help="release build: identity FM-1_9XY, version string vX.Y")
+    ap.add_argument("--release", metavar="X.Y", help="release build (must match POLKA_VERSION): version string vX.Y, package polka-fm-X.Y.fwsc")
     ap.add_argument("--sdk", type=Path, help="JieLi AC79 SDK checkout (default: $AC79_SDK)")
     a = ap.parse_args()
     name = "felucca.fwsc"
-    if a.release:                   # one digit each: the identity has room for two (X.Y.Z and X.Y.Z.W keep X.Y's)
-        m = re.fullmatch(r"(\d)\.(\d)(?:\.\d){0,2}(-[A-Za-z0-9]+)?", a.release)
+    pv = re.search(r'^#define POLKA_VERSION "(\d+\.\d+)"', (FW / "src" / "polka.c").read_text(), re.M)
+    if not pv:
+        raise SystemExit('firmware/src/polka.c: no POLKA_VERSION "X.Y" (e.g. "1.0", "1.01")')
+    PRODUCT = POLKA_ID + pv[1].replace(".", "")
+    if a.release:                   # the tag's version (v1.0 -> 1.0, v1.01 -> 1.01, v1.1-rc1 -> 1.1-rc1)
+        m = re.fullmatch(r"(\d+\.\d+)(-[A-Za-z0-9]+)?", a.release)
         if not m:
-            raise SystemExit(f"--release {a.release}: use X.Y, X.Y.Z, X.Y.Z.W or X.Y-suffix, one digit each")
-        PRODUCT = "FM-1_9" + m[1] + m[2]
+            raise SystemExit(f"--release {a.release}: use X.Y or X.Y-suffix, e.g. 1.0, 1.01, 1.1-rc1")
+        if m[1] != pv[1]:
+            raise SystemExit(f"--release {a.release}: firmware/src/polka.c says POLKA_VERSION {pv[1]}; bump it first")
         VERSION = "v" + a.release.lower()      # e.g. v1.0, v1.1-rc1
-        name = f"felucca-{a.release}.fwsc"
+        name = f"polka-fm-{a.release}.fwsc"
     if not (FW / "engines" / "src" / "felucca_engine.h").exists():
         raise SystemExit("firmware/engines is empty: the Felucca-Engines submodule "
                          "(git submodule update --init, or clone with --recurse-submodules)")
@@ -439,7 +448,7 @@ def main():
         rel = OUT / f"release-{a.release}"
         shutil.rmtree(rel, ignore_errors=True)
         (rel / "LICENSES").mkdir(parents=True)
-        app = f"felucca-{a.release}-app.bin"
+        app = f"polka-fm-{a.release}-app.bin"
         (rel / name).write_bytes(pkg)
         (rel / app).write_bytes(img)
         (rel / "SHA256SUMS").write_text("".join(f"{hashlib.sha256(b).hexdigest()}  {n}\n"

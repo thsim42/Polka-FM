@@ -5,6 +5,16 @@ Polka-FM turns the M-VAVE FM-1 into a polka machine. It is a fork of Felucca (be
 - **Install:** plug in the FM-1 and open <https://thsim42.github.io/Polka-FM/> in Chrome or Edge ([details](INSTALL-TEST-BUILD.md))
 - **Controls:** see [POLKA.md](POLKA.md). Short version: on the start screen OCT−/OCT+ pick the meter (4/4, 3/4, 6/8), ALGORITHM a save slot, SAVE saves, HOME held resets. Playing: MASTER volume (GLO: per instrument), SELECT tempo (80–140), PRESETS reverb, ALGORITHM chord (five places, with register; low F or F♯ held: hidden chords), OCT+/OCT− breaks into the trio and back home, SEL a quiet key change, KNOB 1–4 tuba / baritone / accordion or trombone / clarinet, PLAY intro / outro (hold to stop; before PLAY the black keys OP6 .. POLY pick one of five intros), ARP speaker mode for the built-in speaker, EDIT harmony mode (five beer glasses), LFO claps (held: "Hey!"), FX held yodel, HOME pleasure mode (dancing scenes), and the keys play the singer. REC keeps the song you just played in one of five beer bottles (PLAY on a full one plays it again), and a MIDI keyboard on TRS MIDI IN plays the singer (channel 1) or takes over an instrument (channels 2–5).
 - Every push is built by GitHub Actions (`.github/workflows/build.yml`); the firmware is under the run's *Artifacts*.
+- **Releases** are built and signed on GitHub by the FM-1 Firmware Hub's shared workflow (`.github/workflows/release.yml`): bump `POLKA_VERSION` in `firmware/src/polka.c`, then push a matching tag (`git tag v1.0 && git push origin v1.0`). The release gets `polka-fm-<version>.fwsc`. Never replace that file by hand.
+- **Identity:** Polka-FM answers as `FM-1_976552` followed by its version's digits (`FM-1_97655210` is 1.0), its own number, so the [FM-1 Firmware Hub](https://thefirmwarehub.com/) can tell it from other Felucca forks. It uses Felucca's update loader, so you can leave it again by installing any other firmware.
+
+## Your saved work when you switch firmware
+
+Back up first, with the backup of the firmware you are on now.
+
+- Polka-FM keeps its five save slots in Felucca's project slot 1, and its five beer bottles (songs) in Felucca's project slots 2 to 4 and its two user preset banks.
+- It reads only its own saves. Projects that Felucca or a Felucca fork left there stay untouched until you **SAVE** a slot or keep a song in a bottle in Polka-FM: then that one is overwritten.
+- Going back to Felucca or another firmware: Polka-FM's slots and bottles may be ignored, or overwritten by that firmware. Firmwares that are not built on Felucca keep their data their own way and may not read Polka-FM's saves or keep them.
 
 ---
 

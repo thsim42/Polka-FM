@@ -1,0 +1,10 @@
+{
+  "what": "Turns your FM-1 into a polka band in a beer tent! Tuba, baritone, accordion and clarinet play a fresh tune in 4/4, a 3/4 waltz or a rolling 6/8. You call the chords and breaks, clap, shout Hey!, yodel and sing on the keys, and at every break the whole tent shouts Prost! Ein Prosit to your FM-1.",
+  "displayname": "Polka-FM",
+  "kinds": ["chords", "groove"],
+  "cheat": "https://github.com/thsim42/Polka-FM/blob/main/POLKA.md",
+  "image": "docs/fmhub-card.png",
+  "color": "#FFC21A",
+  "sounds": "own: the Hey! and Prost! shouts recorded by the author, the band made in code, plus Felucca's CC0 samples (VSCO-2 CE, VCSL, Hügelton Sample Pack)",
+  "verify": ""
+}
