@@ -64,6 +64,7 @@ jobs:
           cp build/felucca.fwsc "out/polka-fm-$short.fwsc"
           cp build/felucca.bin "out/polka-fm-$short-app.bin"
           python3 tools/make_dev_installer.py build/felucca.fwsc "Polka-FM v$ver ($short)" "out/install-polka-fm-$short.html"
+          cp assets/installer/polka-fm-showcase.mp3 out/   # (the page's "Hear the band", next to it)
           (cd out && sha256sum * > SHA256SUMS)
           cp LICENSE LICENSING.md out/
           cp -r LICENSES out/
@@ -90,6 +91,7 @@ jobs:
           cp "out/install-polka-fm-${{ steps.name.outputs.short }}.html" site/index.html
           cp "out/polka-fm-${{ steps.name.outputs.short }}.fwsc" site/polka-fm-latest.fwsc
           cp out/SHA256SUMS out/LICENSE out/LICENSING.md site/
+          cp out/polka-fm-showcase.mp3 site/
           cp -r out/LICENSES site/
 
       - uses: actions/upload-pages-artifact@v3
