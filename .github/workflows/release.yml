@@ -1,0 +1,29 @@
+# Release Polka-FM: push a version tag that matches POLKA_VERSION in firmware/src/polka.c,
+#   git tag v1.0 && git push origin v1.0
+# and the Firmware Hub's shared build workflow (zvenson/fm1-build, https://thefirmwarehub.com/kb/#sign) builds the
+# package on GitHub from this tag, signs a build attestation for it and publishes it as the tag's release:
+#   polka-fm-<version>.fwsc   identity FM-1_976552 + the version's digits (1.0 -> FM-1_97655210)
+# The hub picks the release up within three hours and shows "Built from source on GitHub" on Polka-FM's card.
+# Never replace or add the .fwsc on the release by hand afterwards: the hub then drops the key.
+#
+# The shared workflow checks out this repository without its submodules and installs only Pillow, so the build
+# command first fetches the two submodules (Felucca-Engines, felucca-bsp, at the commits pinned here) and fontTools.
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+
+jobs:
+  build:
+    uses: zvenson/fm1-build/.github/workflows/build.yml@v1
+    permissions:
+      contents: write        # the release
+      id-token: write        # the signing certificate
+      attestations: write    # the attestation
+    with:
+      build: >-
+        git submodule update --init &&
+        python3 -m pip install fonttools &&
+        ./build.sh --release "${GITHUB_REF_NAME#v}"
+      packages: build/polka-fm-*.fwsc
