@@ -69,41 +69,51 @@ setInterval(() => {   /* the cow walks with the progress bar; under it, what is 
   $("cowsay").classList.toggle("wait", writing && lastKey !== "done");
 }, 100);
 """
-# the progress (v0.31; v0.5 a smoother cow): the check (to 8 %), then the FM-1 reading the image takes the cow only to
-# 45 % (it is quick); after that, while the FM-1 writes its flash and restarts (silent, ~35 s), the cow walks on at a
-# steady pace by the clock, easing off as it nears 97 % instead of stalling; when the FM-1 has restarted and reported
-# its identity again (fm1ota.js install / resume) it trots the rest of the way to 100 % in about a second, then "Fertig"
+# the progress (v0.31; v0.5 a smoother cow; 1.0 no stall): the check (to 8 %), then the FM-1 reading the image takes the
+# cow only to 45 % (it is quick); after that the FM-1 writes its flash and restarts without a word (~35 s), so as soon as
+# its requests have been quiet for 0.8 s the cow walks on at a steady pace by the clock, easing off as it nears 97 %
+# instead of stalling (it never asks for the image's last bytes, so "the last block" cannot start the walk); when the
+# FM-1 has restarted and reported its identity again (fm1ota.js install / resume) it trots the rest of the way to 100 %
+# in about 1.5 s, then "Fertig". The log lines carry the time since Install ("+21.4 s write 880"), to tune WALK_S.
 POLKA_STEP = """let pct = 0;
     const show = (v) => { pct = Math.max(pct, Math.min(100, v)); $("bar").value = pct; };
-    let walk = null, trot = null;
+    let walk = null, trot = null, quiet = null, wrote = false, tStart = Date.now(), tLast = Date.now();
     const WALK_S = 35;                                  /* the usual flash write + restart */
-    const walkOn = () => {                              /* the steady walk after the reading: 45 % -> 97 %, easing off */
-      if (walk) return;
-      const t0 = Date.now(), p0 = Math.max(pct, 45);
+    const QUIET_MS = 800;                               /* no request for this long while writing: the flash write */
+    const walkOn = () => {                              /* the steady walk after the reading: on to 97 %, easing off */
+      if (walk || trot) return;
+      const t0 = Date.now(), p0 = pct;              /* from where the cow stands: no jump */
       walk = setInterval(() => {
         if (!writing) { clearInterval(walk); walk = null; return; }
         const x = (Date.now() - t0) / 1000 / WALK_S;    /* 1 at the usual time; on past it, slower and slower */
         show(p0 + (97 - p0) * (x < 0.8 ? x : 0.8 + 0.2 * (1 - Math.exp(-(x - 0.8) * 2))));
-      }, 250);
+      }, 100);
     };
     const step = (k, a, addr) => {
-      log(`${k} ${a ?? ""}`);
+      if (k === "start") tStart = Date.now();
+      tLast = Date.now();
+      log(`+${((tLast - tStart) / 1000).toFixed(1)} s ${k} ${a ?? ""}`);
+      if (!quiet && k !== "done") quiet = setInterval(() => {   /* the FM-1 has gone quiet: it is writing its flash */
+        if (!writing) { clearInterval(quiet); quiet = null; return; }
+        if (wrote && Date.now() - tLast >= QUIET_MS) walkOn();
+      }, 100);
       if (k === "start") { sayK("start"); show(1); }
       if (k === "verify") { sayK("verify"); show(1 + 7 * Math.min(1, a / 74)); }
       if (k === "loader") { sayK("loader"); show(8); }
       if (k === "write") {
-        sayK("write");
+        sayK("write"); wrote = true;
         const f = Math.min(1, addr !== undefined ? (addr + 512) / image.length : (a * 512) / image.length);
-        show(8 + 37 * f);
+        if (!walk) show(8 + 37 * f);
         if (f >= 1) walkOn();
       }
-      if (k === "reboot") { sayK("reboot"); show(45); walkOn(); }
+      if (k === "reboot") { sayK("reboot"); walkOn(); }
       if (k === "done") {
         if (walk) { clearInterval(walk); walk = null; }
+        if (quiet) { clearInterval(quiet); quiet = null; }
         if (trot) return;
         const t0 = Date.now(), p0 = pct;
-        trot = setInterval(() => {                      /* the last bit at a trot, ~1 s */
-          const x = Math.min(1, (Date.now() - t0) / 1000);
+        trot = setInterval(() => {                      /* the last bit at a trot, ~1.5 s */
+          const x = Math.min(1, (Date.now() - t0) / 1500);
           show(p0 + (100 - p0) * x);
           if (x >= 1) { clearInterval(trot); trot = null; sayK("done"); }
         }, 50);
@@ -151,7 +161,7 @@ REBRAND = [
       if (k === "done") { $("bar").value = 100; sayK("done"); }
     };""", "@STEP@"),
     ('beta: "Felucca 1.0 is a field-testing release; please report problems on GitHub.',
-     'beta: "Polka-FM is a test build of a fork of Felucca; report problems at github.com/thsim42/Polka-FM.'),
+     'beta: "Polka-FM is a fork of Felucca; report problems at github.com/thsim42/Polka-FM.'),
 ]
 
 
