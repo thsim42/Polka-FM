@@ -16,7 +16,7 @@ name: release
 on:
   push:
     tags: ["v*"]
-  workflow_dispatch:         # by hand, with a tag picked under "Use workflow from" (a branch builds but releases nothing)
+  workflow_dispatch:         # by hand, with a tag picked under "Use workflow from" (on a branch it stops: the release needs a tag)
 
 jobs:
   build:
