@@ -1,5 +1,8 @@
-# Release Polka-FM: push a version tag that matches POLKA_VERSION in firmware/src/polka.c,
+# Release Polka-FM with a version tag that matches POLKA_VERSION in firmware/src/polka.c. Either
 #   git tag v1.0 && git push origin v1.0
+# or, in the browser: Releases > Draft a new release > Choose a tag: type v1.0, "Create new tag: v1.0 on publish",
+# target main > Publish release. The run below then adds the signed package to that release.
+# If no run starts: Actions > release > Run workflow > "Use workflow from": Tags > v1.0 > Run workflow.
 # and the Firmware Hub's shared build workflow (zvenson/fm1-build, https://thefirmwarehub.com/kb/#sign) builds the
 # package on GitHub from this tag, signs a build attestation for it and publishes it as the tag's release:
 #   polka-fm-<version>.fwsc   identity FM-1_976552 + the version's digits (1.0 -> FM-1_97655210)
@@ -13,6 +16,7 @@ name: release
 on:
   push:
     tags: ["v*"]
+  workflow_dispatch:         # by hand, with a tag picked under "Use workflow from" (on a branch it stops: the release needs a tag)
 
 jobs:
   build:
